@@ -426,7 +426,7 @@
 
     // 状態変数
     let simaPoints = [];
-    let selectedPointIndex = -1; // -1の場合は未選択または任意入力
+    let selectedPointIndex = -1;
     let isNavigating = false;
     let watchId = null;
     let wakeLock = null;
@@ -501,10 +501,8 @@
 
     // 前後の座標ボタン表示の更新
     function updateAdjacentPointButtons() {
-      // ナビ停止ボタンの有効/無効状態同期
       floatingStopBtn.disabled = !isNavigating;
 
-      // 前の座標
       if (selectedPointIndex > 0 && simaPoints[selectedPointIndex - 1]) {
         const prevPt = simaPoints[selectedPointIndex - 1];
         prevPointBtn.textContent = `前の座標：${prevPt.id}(${prevPt.name})`;
@@ -514,7 +512,6 @@
         prevPointBtn.disabled = true;
       }
 
-      // 次の座標
       if (selectedPointIndex >= 0 && selectedPointIndex < simaPoints.length - 1 && simaPoints[selectedPointIndex + 1]) {
         const nextPt = simaPoints[selectedPointIndex + 1];
         nextPointBtn.textContent = `次の座標：${nextPt.id}(${nextPt.name})`;
@@ -558,7 +555,6 @@
       }
     }
 
-    // 「前の座標」「次の座標」ボタンのクリックイベント
     prevPointBtn.addEventListener("click", () => {
       if (selectedPointIndex > 0) {
         selectSimaPointByIndex(selectedPointIndex - 1);
@@ -595,11 +591,9 @@
       reader.readAsArrayBuffer(file);
     });
 
-    // A01レコード解析
+    // A01レコード解析（正規表現リテラルの改行エスケープを確実に保持）
     function parseSimaText(text) {
-      const lines = text.split(/
-||
-/);
+      const lines = text.split(/\r\n|\r|\n/);
       const results = [];
       for (const line of lines) {
         const trimmed = line.trim();
