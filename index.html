@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>ARナビ Pro / 測量ナビ Pro</title>
+  <title>測点検索</title>
   <style>
     * {
       box-sizing: border-box;
@@ -41,7 +41,7 @@
       text-align: center;
     }
     .app-title {
-      font-size: 14px;
+      font-size: 15px;
       color: #00e5ff;
       font-weight: bold;
       letter-spacing: 0.05em;
@@ -146,7 +146,7 @@
       background: #333;
       color: #fff;
       border: 1px solid #555;
-      padding: 6px 12px;
+      padding: 8px 14px;
       border-radius: 6px;
       font-size: 13px;
       cursor: pointer;
@@ -181,7 +181,6 @@
       border-radius: 10px;
       margin-bottom: 14px;
     }
-    /* iOS Safariで.simを選択可能にするためinputは視覚的に隠してラベルをボタン化 */
     .file-upload-btn {
       display: block;
       width: 100%;
@@ -250,7 +249,7 @@
 
   <!-- 上部距離・高低差HUD -->
   <div class="hud-header">
-    <div class="app-title">ARナビ Pro / 測量ナビ Pro</div>
+    <div class="app-title">測点検索</div>
     <div id="distance-display">--.--m</div>
     <div class="sub-metrics">
       <div id="elevation-diff">高低差: --.--m</div>
@@ -270,7 +269,7 @@
   <!-- 設定・座標入力パネル -->
   <div class="control-panel" id="control-panel">
     <div class="panel-header">
-      <h2>📍 測量ナビ Pro</h2>
+      <h2>📍 測点検索</h2>
       <button type="button" id="toggle-panel-btn">パネルを隠す</button>
     </div>
 
@@ -305,7 +304,6 @@
       <div class="sima-box">
         <div class="form-group" style="margin-bottom: 8px;">
           <label>📂 SIMAファイル読込 (.sim)</label>
-          <!-- iOS Safariで.simがグレーアウトしないようaccept指定を外して全ファイル選択可能にする -->
           <label for="sima-file-input" class="file-upload-btn">ファイルを選択 (.sim / テキスト)</label>
           <input type="file" id="sima-file-input" style="display: none;">
           <div id="sima-file-name">未選択</div>
@@ -321,7 +319,7 @@
         </div>
       </div>
 
-      <!-- X / Y 座標入力（iOSマイナス入力対応のためinputmode="decimal"を使用） -->
+      <!-- X / Y 座標入力 -->
       <div class="coord-grid">
         <div class="form-group">
           <label for="input-x">X座標 (北正 m)</label>
@@ -460,11 +458,9 @@
       reader.readAsArrayBuffer(file);
     });
 
-    // A01レコード解析
+    // A01レコード解析（エスケープバグ修正済み）
     function parseSimaText(text) {
-      const lines = text.split(/
-||
-/);
+      const lines = text.split(/\r\n|\r|\n/);
       const results = [];
       for (const line of lines) {
         const trimmed = line.trim();
@@ -733,7 +729,6 @@
         // ナビ開始と同時に下部の設定パネルを自動で閉じてAR画面へ切り替え
         setPanelVisibility(false);
 
-        // iOSのユーザージェスチャー制限を回避するため最初にセンサー許可を実行
         await initOrientationSensor();
         await startCamera();
         await requestWakeLock();
