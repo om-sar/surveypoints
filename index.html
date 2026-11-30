@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>ARナビ Pro / 測量ナビ Pro</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      background-color: #000000;
+      color: #ffffff;
+      overflow-x: hidden;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    /* カメラ背景（ARモード用） */
+    #camera-bg {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 0;
+      display: none;
+    }
+    /* 上部HUD：距離・高低差・方位表示 */
+    .hud-header {
+      position: relative;
+      z-index: 10;
+      background: rgba(0, 0, 0, 0.85);
+      border-bottom: 2px solid #00e5ff;
+      padding: 14px 16px;
+      text-align: center;
+    }
+    .app-title {
+      font-size: 14px;
+      color: #00e5ff;
+      font-weight: bold;
+      letter-spacing: 0.05em;
+      margin-bottom: 4px;
+    }
+    #distance-display {
+      font-size: 44px;
+      font-weight: 800;
+      color: #ffea00;
+      line-height: 1.1;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.9);
+    }
+    .sub-metrics {
+      display: flex;
+      justify-content: center;
+      gap: 16px;
+      margin-top: 6px;
+      font-size: 16px;
+      font-weight: bold;
+    }
+    #elevation-diff {
+      color: #ffffff;
+    }
+    #bearing-diff {
+      color: #00e5ff;
+    }
+    /* AR矢印オーバーレイ */
+    .ar-stage {
+      position: relative;
+      z-index: 5;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 160px;
+      pointer-events: none;
+    }
+    #direction-arrow {
+      width: 90px;
+      height: 90px;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.75);
+      border: 3px solid #ffea00;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 48px;
+      color: #ffea00;
+      transition: transform 0.1s ease-out;
+    }
+    #target-hud-label {
+      margin-top: 8px;
+      background: rgba(0, 91, 181, 0.9);
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 14px;
+      font-weight: bold;
+      display: none;
+    }
+    /* 操作パネル */
+    .control-panel {
+      position: relative;
+      z-index: 10;
+      background: #121212;
+      border-top: 1px solid #333;
+      padding: 16px;
+      border-radius: 16px 16px 0 0;
+    }
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .panel-header h2 {
+      font-size: 16px;
+      color: #ffffff;
+    }
+    #toggle-panel-btn {
+      background: #333;
+      color: #fff;
+      border: none;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .form-group {
+      margin-bottom: 12px;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      color: #cccccc;
+      margin-bottom: 4px;
+      font-weight: bold;
+    }
+    select, input[type="number"], input[type="file"] {
+      width: 100%;
+      padding: 10px;
+      font-size: 16px;
+      border-radius: 8px;
+      border: 1px solid #444;
+      background: #1e1e1e;
+      color: #ffffff;
+    }
+    select:disabled {
+      opacity: 0.5;
+    }
+    /* SIMAボックス */
+    .sima-box {
+      background: #1a2332;
+      border: 1px solid #2b4c7e;
+      padding: 12px;
+      border-radius: 10px;
+      margin-bottom: 14px;
+    }
+    #active-target-banner {
+      display: none;
+      margin-top: 8px;
+      padding: 8px 10px;
+      background: #005bb5;
+      color: #ffffff;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: bold;
+    }
+    .coord-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .btn-primary {
+      width: 100%;
+      padding: 14px;
+      font-size: 18px;
+      font-weight: bold;
+      background: #00c853;
+      color: #000000;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .btn-primary.active {
+      background: #ff1744;
+      color: #ffffff;
+    }
+    .status-bar {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #aaaaaa;
+      text-align: center;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+
+  <video id="camera-bg" autoplay playsinline muted></video>
+
+  <!-- 上部距離・高低差HUD -->
+  <div class="hud-header">
+    <div class="app-title">ARナビ Pro / 測量ナビ Pro</div>
+    <div id="distance-display">--.--m</div>
+    <div class="sub-metrics">
+      <div id="elevation-diff">高低差: --.--m</div>
+      <div id="bearing-diff">方位角: ---°</div>
+    </div>
+  </div>
+
+  <!-- AR方向インジケーター -->
+  <div class="ar-stage">
+    <div id="direction-arrow">▲</div>
+    <div id="target-hud-label">未選択</div>
+  </div>
+
+  <!-- 設定・座標入力パネル -->
+  <div class="control-panel">
+    <div class="panel-header">
+      <h2>📍 測量ナビ Pro</h2>
+      <button type="button" id="toggle-panel-btn">閉じる</button>
+    </div>
+
+    <div id="panel-body">
+      <!-- 平面直角座標系選択 (デフォルト18系: 沖縄) -->
+      <div class="form-group">
+        <label for="coord-system">平面直角座標系 (1-19系)</label>
+        <select id="coord-system">
+          <option value="1">第1系 (長崎・鹿児島の一部)</option>
+          <option value="2">第2系 (福岡・佐賀・熊本・大分・宮崎・鹿児島)</option>
+          <option value="3">第3系 (山口・島根・広島)</option>
+          <option value="4">第4系 (香川・愛媛・徳島・高知)</option>
+          <option value="5">第5系 (兵庫・鳥取・岡山)</option>
+          <option value="6">第6系 (京都・大阪・福井・滋賀・三重・奈良・和歌山)</option>
+          <option value="7">第7系 (石川・富山・岐阜・愛知)</option>
+          <option value="8">第8系 (新潟・長野・山梨・静岡)</option>
+          <option value="9">第9系 (東京・福島・栃木・茨城・埼玉・千葉・群馬・神奈川)</option>
+          <option value="10">第10系 (青森・秋田・山形・岩手・宮城)</option>
+          <option value="11">第11系 (北海道 小樽・函館周辺)</option>
+          <option value="12">第12系 (北海道 札幌・旭川周辺)</option>
+          <option value="13">第13系 (北海道 北見・釧路・根室周辺)</option>
+          <option value="14">第14系 (小笠原諸島)</option>
+          <option value="15">第15系 (沖縄本島・周辺離島)</option>
+          <option value="16">第16系 (宮古島・石垣島・先島諸島)</option>
+          <option value="17">第17系 (大東諸島)</option>
+          <option value="18" selected>第18系 (沖縄・先島 ※設定値確認用)</option>
+          <option value="19">第19系 (南鳥島)</option>
+        </select>
+      </div>
+
+      <!-- SIMAファイルアップロード＆測点選択 -->
+      <div class="sima-box">
+        <div class="form-group" style="margin-bottom: 8px;">
+          <label for="sima-file-input">📂 SIMAファイル読込 (.sim)</label>
+          <input type="file" id="sima-file-input" accept=".sim,.txt,.csv">
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="sima-point-select">📍 測点リスト選択 (<span id="sima-point-count">0点</span>)</label>
+          <select id="sima-point-select" disabled>
+            <option value="">-- SIMAファイルを読み込んでください --</option>
+          </select>
+        </div>
+        <div id="active-target-banner">
+          ターゲット: <span id="active-target-name">-</span>
+        </div>
+      </div>
+
+      <!-- X / Y 座標入力 -->
+      <div class="coord-grid">
+        <div class="form-group">
+          <label for="input-x">X座標 (北正 m)</label>
+          <input type="number" id="input-x" step="0.0001" placeholder="例: 26486.288">
+        </div>
+        <div class="form-group">
+          <label for="input-y">Y座標 (東正 m)</label>
+          <input type="number" id="input-y" step="0.0001" placeholder="例: 25757.508">
+        </div>
+      </div>
+
+      <!-- 標高 Z 入力 -->
+      <div class="form-group">
+        <label for="input-z">標高 Z (m) ※任意</label>
+        <input type="number" id="input-z" step="0.001" placeholder="例: 89.083">
+      </div>
+
+      <button type="button" id="start-nav-btn" class="btn-primary">ナビゲーション開始</button>
+    </div>
+
+    <div class="status-bar" id="gps-status">
+      待機中：SIMAファイルを選択するか座標を入力してください
+    </div>
+  </div>
+
+  <script>
+    // 平面直角座標系 原点緯度経度（1系〜19系）
+    const JGD_ORIGINS = {
+      1:  [33.0, 129.5],
+      2:  [33.0, 131.0],
+      3:  [36.0, 132.16666666666666],
+      4:  [33.0, 133.5],
+      5:  [36.0, 134.33333333333334],
+      6:  [36.0, 136.0],
+      7:  [36.0, 137.16666666666666],
+      8:  [36.0, 138.5],
+      9:  [36.0, 139.83333333333334],
+      10: [40.0, 140.83333333333334],
+      11: [44.0, 140.25],
+      12: [44.0, 142.25],
+      13: [44.0, 144.25],
+      14: [26.0, 142.0],
+      15: [26.0, 127.5],
+      16: [26.0, 124.0],
+      17: [26.0, 131.0],
+      18: [20.0, 136.0],
+      19: [26.0, 154.0]
+    };
+
+    // 状態変数
+    let simaPoints = [];
+    let isNavigating = false;
+    let watchId = null;
+    let wakeLock = null;
+    let currentLat = null;
+    let currentLon = null;
+    let currentAlt = null;
+    let currentAccuracy = null;
+    let deviceHeading = 0;
+
+    // DOM要素
+    const fileInput = document.getElementById("sima-file-input");
+    const pointSelect = document.getElementById("sima-point-select");
+    const pointCountEl = document.getElementById("sima-point-count");
+    const targetBanner = document.getElementById("active-target-banner");
+    const targetNameEl = document.getElementById("active-target-name");
+    const targetHudLabel = document.getElementById("target-hud-label");
+
+    const coordSystemSelect = document.getElementById("coord-system");
+    const inputX = document.getElementById("input-x");
+    const inputY = document.getElementById("input-y");
+    const inputZ = document.getElementById("input-z");
+
+    const distDisplay = document.getElementById("distance-display");
+    const elevDisplay = document.getElementById("elevation-diff");
+    const bearingDisplay = document.getElementById("bearing-diff");
+    const arrowEl = document.getElementById("direction-arrow");
+    const gpsStatusEl = document.getElementById("gps-status");
+    const startNavBtn = document.getElementById("start-nav-btn");
+    const togglePanelBtn = document.getElementById("toggle-panel-btn");
+    const panelBody = document.getElementById("panel-body");
+    const cameraBg = document.getElementById("camera-bg");
+
+    // パネル開閉
+    togglePanelBtn.addEventListener("click", () => {
+      const isHidden = panelBody.style.display === "none";
+      panelBody.style.display = isHidden ? "block" : "none";
+      togglePanelBtn.textContent = isHidden ? "閉じる" : "開く";
+    });
+
+    // 1. SIMAファイル読込処理
+    fileInput.addEventListener("change", (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const buffer = e.target.result;
+        let text = "";
+        try {
+          text = new TextDecoder("shift-jis").decode(buffer);
+        } catch (err) {
+          text = new TextDecoder("utf-8").decode(buffer);
+        }
+        simaPoints = parseSimaText(text);
+        populatePointList(simaPoints);
+      };
+      reader.readAsArrayBuffer(file);
+    });
+
+    // A01レコード解析
+    function parseSimaText(text) {
+      const lines = text.split(/
+||
+/);
+      const results = [];
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("A01,")) continue;
+        const cols = trimmed.split(",");
+        if (cols.length >= 5) {
+          const id = cols[1].trim();
+          const name = cols[2].trim();
+          const x = parseFloat(cols[3].trim());
+          const y = parseFloat(cols[4].trim());
+          const zStr = cols[5] ? cols[5].trim() : "";
+          const z = (zStr !== "" && !isNaN(parseFloat(zStr))) ? parseFloat(zStr) : null;
+          if (!isNaN(x) && !isNaN(y)) {
+            results.push({ id, name, x, y, z });
+          }
+        }
+      }
+      return results;
+    }
+
+    // ドロップダウン生成
+    function populatePointList(points) {
+      pointSelect.innerHTML = "";
+      pointCountEl.textContent = `${points.length}点`;
+
+      if (points.length === 0) {
+        pointSelect.disabled = true;
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "-- 有効なA01データがありません --";
+        pointSelect.appendChild(opt);
+        return;
+      }
+
+      pointSelect.disabled = false;
+      const defaultOpt = document.createElement("option");
+      defaultOpt.value = "";
+      defaultOpt.textContent = "-- 測点を選択してください --";
+      pointSelect.appendChild(defaultOpt);
+
+      points.forEach((pt, idx) => {
+        const opt = document.createElement("option");
+        opt.value = idx;
+        const zInfo = pt.z !== null ? ` (Z:${pt.z}m)` : "";
+        opt.textContent = `${pt.id} : ${pt.name}${zInfo}`;
+        pointSelect.appendChild(opt);
+      });
+    }
+
+    // 2. 測点選択時の画面・入力欄更新
+    pointSelect.addEventListener("change", (e) => {
+      const idx = e.target.value;
+      if (idx === "") {
+        targetBanner.style.display = "none";
+        targetHudLabel.style.display = "none";
+        return;
+      }
+
+      const pt = simaPoints[idx];
+      inputX.value = pt.x;
+      inputY.value = pt.y;
+      inputZ.value = pt.z !== null ? pt.z : "";
+
+      const labelText = `No.${pt.id} [${pt.name}]`;
+      targetBanner.style.display = "block";
+      targetNameEl.textContent = labelText;
+
+      targetHudLabel.style.display = "inline-block";
+      targetHudLabel.textContent = `目標: ${labelText}`;
+
+      if (isNavigating) {
+        updateNavigationMetrics();
+      }
+    });
+
+    // 手動で座標が書き換えられた場合も即反映
+    [inputX, inputY, inputZ, coordSystemSelect].forEach(el => {
+      el.addEventListener("input", () => {
+        if (isNavigating) updateNavigationMetrics();
+      });
+    });
+
+    // 緯度経度 -> 平面直角座標 (X:北正, Y:東正) 簡易高精度変換 (GRS80)
+    function latLonToPlaneXY(latDeg, lonDeg, sysNum) {
+      const origin = JGD_ORIGINS[sysNum] || JGD_ORIGINS[15];
+      const lat0 = origin[0] * Math.PI / 180;
+      const lon0 = origin[1] * Math.PI / 180;
+      const lat = latDeg * Math.PI / 180;
+      const lon = lonDeg * Math.PI / 180;
+
+      const a = 6378137.0;
+      const f = 1 / 298.257222101;
+      const e2 = 2 * f - f * f;
+      const ep2 = e2 / (1 - e2);
+      const m0 = 0.9999;
+
+      const dLat = lat - lat0;
+      const dLon = lon - lon0;
+      const sinLat = Math.sin(lat);
+      const cosLat = Math.cos(lat);
+      const tanLat = Math.tan(lat);
+
+      const N = a / Math.sqrt(1 - e2 * sinLat * sinLat);
+      const M = a * (1 - e2) / Math.pow(1 - e2 * sinLat * sinLat, 1.5);
+      const eta2 = ep2 * cosLat * cosLat;
+
+      // 子午線弧長近似
+      const n = f / (2 - f);
+      const A0 = 1 + (n * n) / 4 + (n * n * n * n) / 64;
+      const A2 = (3 / 2) * (n - (n * n * n) / 8);
+      const A4 = (15 / 16) * (n * n - (n * n * n * n) / 4);
+      const A6 = (35 / 48) * (n * n * n);
+
+      const calcS = (phi) => {
+        return (a / (1 + n)) * (
+          A0 * phi -
+          A2 * Math.sin(2 * phi) +
+          A4 * Math.sin(4 * phi) -
+          A6 * Math.sin(6 * phi)
+        );
+      };
+
+      const dS = calcS(lat) - calcS(lat0);
+      const t2 = tanLat * tanLat;
+      const cos2 = cosLat * cosLat;
+      const dLon2 = dLon * dLon;
+
+      const x = m0 * (
+        dS +
+        (N / 2) * sinLat * cosLat * dLon2 +
+        (N / 24) * sinLat * cosLat * cos2 * (5 - t2 + 9 * eta2 + 4 * eta2 * eta2) * dLon2 * dLon2
+      );
+
+      const y = m0 * (
+        N * cosLat * dLon +
+        (N / 6) * cosLat * cos2 * (1 - t2 + eta2) * dLon * dLon2 +
+        (N / 120) * cosLat * cos2 * cos2 * (5 - 18 * t2 + t2 * t2) * dLon * dLon2 * dLon2
+      );
+
+      return { x, y };
+    }
+
+    // 距離・方位角・高低差の計算と画面更新
+    function updateNavigationMetrics() {
+      const targetX = parseFloat(inputX.value);
+      const targetY = parseFloat(inputY.value);
+      const targetZ = inputZ.value !== "" ? parseFloat(inputZ.value) : null;
+
+      if (isNaN(targetX) || isNaN(targetY)) {
+        distDisplay.textContent = "--.--m";
+        return;
+      }
+
+      if (currentLat === null || currentLon === null) {
+        gpsStatusEl.textContent = "GPS測位中... 屋外で待機してください";
+        return;
+      }
+
+      const sysNum = parseInt(coordSystemSelect.value, 10);
+      const currentXY = latLonToPlaneXY(currentLat, currentLon, sysNum);
+
+      // Xは北正、Yは東正
+      const dx = targetX - currentXY.x;
+      const dy = targetY - currentXY.y;
+
+      const distance = Math.hypot(dx, dy);
+      // 北を0度とした時計回りの方位角 (0〜360度)
+      let azimuth = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+
+      distDisplay.textContent = `${distance.toFixed(2)}m`;
+      bearingDisplay.textContent = `方位角: ${azimuth.toFixed(1)}°`;
+
+      if (targetZ !== null && currentAlt !== null) {
+        const dz = targetZ - currentAlt;
+        const sign = dz >= 0 ? "+" : "";
+        elevDisplay.textContent = `高低差: ${sign}${dz.toFixed(2)}m`;
+      } else {
+        elevDisplay.textContent = "高低差: --.--m";
+      }
+
+      // 端末の向きに対する相対角度で矢印を回転
+      const relativeAngle = (azimuth - deviceHeading + 360) % 360;
+      arrowEl.style.transform = `rotate(${relativeAngle}deg)`;
+
+      gpsStatusEl.textContent = `現在地(系${sysNum}): X=${currentXY.x.toFixed(2)}, Y=${currentXY.y.toFixed(2)} (精度: ±${currentAccuracy ? currentAccuracy.toFixed(1) : "--"}m)`;
+    }
+
+    // 方位センサー取得 (iOS許可対応)
+    async function initOrientationSensor() {
+      if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+        try {
+          const response = await DeviceOrientationEvent.requestPermission();
+          if (response === "granted") {
+            window.addEventListener("deviceorientation", handleOrientation, true);
+          }
+        } catch (err) {
+          console.warn("方位センサー許可エラー:", err);
+        }
+      } else {
+        window.addEventListener("deviceorientation", handleOrientation, true);
+      }
+    }
+
+    function handleOrientation(event) {
+      if (event.webkitCompassHeading !== undefined) {
+        // iOS Safari (磁北)
+        deviceHeading = event.webkitCompassHeading;
+      } else if (event.alpha !== null) {
+        deviceHeading = (360 - event.alpha) % 360;
+      }
+      if (isNavigating) {
+        updateNavigationMetrics();
+      }
+    }
+
+    // カメラ起動（AR背景用）
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" },
+          audio: false
+        });
+        cameraBg.srcObject = stream;
+        cameraBg.style.display = "block";
+      } catch (err) {
+        console.warn("カメラ起動スキップ:", err);
+      }
+    }
+
+    function stopCamera() {
+      if (cameraBg.srcObject) {
+        cameraBg.srcObject.getTracks().forEach(track => track.stop());
+        cameraBg.srcObject = null;
+      }
+      cameraBg.style.display = "none";
+    }
+
+    // スリープ防止 (Wake Lock)
+    async function requestWakeLock() {
+      try {
+        if ("wakeLock" in navigator) {
+          wakeLock = await navigator.wakeLock.request("screen");
+        }
+      } catch (err) {
+        console.warn("WakeLockエラー:", err);
+      }
+    }
+
+    // ナビゲーション開始 / 停止ボタン
+    startNavBtn.addEventListener("click", async () => {
+      if (!isNavigating) {
+        const tx = parseFloat(inputX.value);
+        const ty = parseFloat(inputY.value);
+        if (isNaN(tx) || isNaN(ty)) {
+          alert("SIMAファイルから測点を選択するか、X・Y座標を入力してください。");
+          return;
+        }
+
+        isNavigating = true;
+        startNavBtn.textContent = "ナビゲーション停止";
+        startNavBtn.classList.add("active");
+
+        await initOrientationSensor();
+        await startCamera();
+        await requestWakeLock();
+
+        if ("geolocation" in navigator) {
+          watchId = navigator.geolocation.watchPosition(
+            (pos) => {
+              currentLat = pos.coords.latitude;
+              currentLon = pos.coords.longitude;
+              currentAlt = pos.coords.altitude;
+              currentAccuracy = pos.coords.accuracy;
+              updateNavigationMetrics();
+            },
+            (err) => {
+              gpsStatusEl.textContent = `GPSエラー: ${err.message}`;
+            },
+            {
+              enableHighAccuracy: true,
+              maximumAge: 0,
+              timeout: 10000
+            }
+          );
+        } else {
+          gpsStatusEl.textContent = "この端末はGPSに対応していません";
+        }
+      } else {
+        isNavigating = false;
+        startNavBtn.textContent = "ナビゲーション開始";
+        startNavBtn.classList.remove("active");
+        if (watchId !== null) {
+          navigator.geolocation.clearWatch(watchId);
+          watchId = null;
+        }
+        stopCamera();
+        if (wakeLock !== null) {
+          wakeLock.release();
+          wakeLock = null;
+        }
+        gpsStatusEl.textContent = "ナビゲーションを停止しました";
+      }
+    });
+  </script>
+</body>
+</html>
