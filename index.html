@@ -48,10 +48,10 @@
       margin-bottom: 4px;
     }
     #distance-display {
-      font-size: 46px;
+      font-size: 36px;
       font-weight: 800;
       color: #ffea00;
-      line-height: 1.1;
+      line-height: 1.2;
       text-shadow: 0 2px 4px rgba(0,0,0,0.9);
     }
     .sub-metrics {
@@ -80,6 +80,7 @@
       min-height: 160px;
       pointer-events: none;
       padding: 16px;
+      padding-bottom: 130px;
     }
     #direction-arrow {
       width: 110px;
@@ -98,30 +99,75 @@
     #target-hud-label {
       margin-top: 12px;
       background: rgba(0, 91, 181, 0.92);
-      padding: 6px 14px;
+      padding: 6px 16px;
       border-radius: 20px;
       font-size: 15px;
       font-weight: bold;
       display: none;
       border: 1px solid #4da3ff;
     }
-    /* ナビ中にパネルを閉じた時のフローティング再開ボタン */
-    #reopen-panel-btn {
+    /* パネルを隠した時の下部フローティング操作エリア */
+    #hidden-panel-controls {
       display: none;
       position: fixed;
-      bottom: 24px;
+      bottom: 16px;
       left: 50%;
       transform: translateX(-50%);
+      width: 92%;
+      max-width: 440px;
       z-index: 20;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .floating-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .floating-btn {
+      padding: 12px 8px;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+      text-align: center;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.8);
+      min-height: 46px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #reopen-panel-btn {
       background: rgba(18, 18, 18, 0.92);
       color: #ffffff;
       border: 2px solid #00e5ff;
-      padding: 12px 24px;
-      border-radius: 30px;
-      font-size: 16px;
-      font-weight: bold;
-      cursor: pointer;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.8);
+    }
+    #floating-stop-btn {
+      background: rgba(255, 23, 68, 0.92);
+      color: #ffffff;
+      border: 2px solid #ff8a80;
+    }
+    #floating-stop-btn:disabled {
+      background: rgba(50, 50, 50, 0.75);
+      color: #888888;
+      border: 2px solid #555555;
+      cursor: default;
+    }
+    .nav-point-btn {
+      background: rgba(26, 35, 50, 0.92);
+      color: #e0f2fe;
+      border: 1px solid #4a76b8;
+      font-size: 13px;
+      padding: 10px 6px;
+    }
+    .nav-point-btn:disabled {
+      background: rgba(18, 18, 18, 0.55);
+      border: 1px solid #555555;
+      color: transparent;
+      cursor: default;
     }
     /* 操作パネル */
     .control-panel {
@@ -250,7 +296,7 @@
   <!-- 上部距離・高低差HUD -->
   <div class="hud-header">
     <div class="app-title">測点検索</div>
-    <div id="distance-display">--.--m</div>
+    <div id="distance-display">測点まで--.--m</div>
     <div class="sub-metrics">
       <div id="elevation-diff">高低差: --.--m</div>
       <div id="bearing-diff">方位角: ---°</div>
@@ -260,11 +306,20 @@
   <!-- AR方向インジケーター -->
   <div class="ar-stage">
     <div id="direction-arrow">▲</div>
-    <div id="target-hud-label">目標: 未設定</div>
+    <div id="target-hud-label">目標：未設定</div>
   </div>
 
-  <!-- ナビ画面全画面表示時のパネル再表示ボタン -->
-  <button type="button" id="reopen-panel-btn">⚙️ 座標設定 / ナビ停止</button>
+  <!-- 「パネルを隠す」押下後のフローティングコントロール -->
+  <div id="hidden-panel-controls">
+    <div class="floating-row">
+      <button type="button" id="reopen-panel-btn" class="floating-btn">座標設定</button>
+      <button type="button" id="floating-stop-btn" class="floating-btn" disabled>ナビ停止</button>
+    </div>
+    <div class="floating-row">
+      <button type="button" id="prev-point-btn" class="floating-btn nav-point-btn" disabled></button>
+      <button type="button" id="next-point-btn" class="floating-btn nav-point-btn" disabled></button>
+    </div>
+  </div>
 
   <!-- 設定・座標入力パネル -->
   <div class="control-panel" id="control-panel">
@@ -371,6 +426,7 @@
 
     // 状態変数
     let simaPoints = [];
+    let selectedPointIndex = -1; // -1の場合は未選択または任意入力
     let isNavigating = false;
     let watchId = null;
     let wakeLock = null;
@@ -401,7 +457,13 @@
     const gpsStatusEl = document.getElementById("gps-status");
     const startNavBtn = document.getElementById("start-nav-btn");
     const togglePanelBtn = document.getElementById("toggle-panel-btn");
+
+    const hiddenPanelControls = document.getElementById("hidden-panel-controls");
     const reopenPanelBtn = document.getElementById("reopen-panel-btn");
+    const floatingStopBtn = document.getElementById("floating-stop-btn");
+    const prevPointBtn = document.getElementById("prev-point-btn");
+    const nextPointBtn = document.getElementById("next-point-btn");
+
     const controlPanel = document.getElementById("control-panel");
     const cameraBg = document.getElementById("camera-bg");
 
@@ -409,10 +471,11 @@
     function setPanelVisibility(visible) {
       if (visible) {
         controlPanel.style.display = "block";
-        reopenPanelBtn.style.display = "none";
+        hiddenPanelControls.style.display = "none";
       } else {
         controlPanel.style.display = "none";
-        reopenPanelBtn.style.display = "block";
+        hiddenPanelControls.style.display = "flex";
+        updateAdjacentPointButtons();
       }
     }
 
@@ -436,6 +499,78 @@
       return parseFloat(normalized);
     }
 
+    // 前後の座標ボタン表示の更新
+    function updateAdjacentPointButtons() {
+      // ナビ停止ボタンの有効/無効状態同期
+      floatingStopBtn.disabled = !isNavigating;
+
+      // 前の座標
+      if (selectedPointIndex > 0 && simaPoints[selectedPointIndex - 1]) {
+        const prevPt = simaPoints[selectedPointIndex - 1];
+        prevPointBtn.textContent = `前の座標：${prevPt.id}(${prevPt.name})`;
+        prevPointBtn.disabled = false;
+      } else {
+        prevPointBtn.textContent = "";
+        prevPointBtn.disabled = true;
+      }
+
+      // 次の座標
+      if (selectedPointIndex >= 0 && selectedPointIndex < simaPoints.length - 1 && simaPoints[selectedPointIndex + 1]) {
+        const nextPt = simaPoints[selectedPointIndex + 1];
+        nextPointBtn.textContent = `次の座標：${nextPt.id}(${nextPt.name})`;
+        nextPointBtn.disabled = false;
+      } else {
+        nextPointBtn.textContent = "";
+        nextPointBtn.disabled = true;
+      }
+    }
+
+    // 指定インデックスの測点を選択状態にする共通処理
+    function selectSimaPointByIndex(idx) {
+      if (idx < 0 || idx >= simaPoints.length) {
+        selectedPointIndex = -1;
+        pointSelect.value = "";
+        targetBanner.style.display = "none";
+        targetHudLabel.style.display = "none";
+        updateAdjacentPointButtons();
+        return;
+      }
+
+      selectedPointIndex = idx;
+      pointSelect.value = String(idx);
+      const pt = simaPoints[idx];
+
+      inputX.value = pt.x;
+      inputY.value = pt.y;
+      inputZ.value = pt.z !== null ? pt.z : "";
+
+      const labelText = `No.${pt.id} [${pt.name}]`;
+      targetBanner.style.display = "block";
+      targetNameEl.textContent = labelText;
+
+      targetHudLabel.style.display = "inline-block";
+      targetHudLabel.textContent = `目標：${labelText}`;
+
+      updateAdjacentPointButtons();
+
+      if (isNavigating) {
+        updateNavigationMetrics();
+      }
+    }
+
+    // 「前の座標」「次の座標」ボタンのクリックイベント
+    prevPointBtn.addEventListener("click", () => {
+      if (selectedPointIndex > 0) {
+        selectSimaPointByIndex(selectedPointIndex - 1);
+      }
+    });
+
+    nextPointBtn.addEventListener("click", () => {
+      if (selectedPointIndex >= 0 && selectedPointIndex < simaPoints.length - 1) {
+        selectSimaPointByIndex(selectedPointIndex + 1);
+      }
+    });
+
     // 1. SIMAファイル読込処理
     fileInput.addEventListener("change", (event) => {
       const file = event.target.files[0];
@@ -453,14 +588,18 @@
           text = new TextDecoder("utf-8").decode(buffer);
         }
         simaPoints = parseSimaText(text);
+        selectedPointIndex = -1;
         populatePointList(simaPoints);
+        updateAdjacentPointButtons();
       };
       reader.readAsArrayBuffer(file);
     });
 
-    // A01レコード解析（エスケープバグ修正済み）
+    // A01レコード解析
     function parseSimaText(text) {
-      const lines = text.split(/\r\n|\r|\n/);
+      const lines = text.split(/
+||
+/);
       const results = [];
       for (const line of lines) {
         const trimmed = line.trim();
@@ -510,37 +649,39 @@
       });
     }
 
-    // 2. 測点選択時の画面・入力欄更新
+    // 2. ドロップダウンから測点選択時
     pointSelect.addEventListener("change", (e) => {
-      const idx = e.target.value;
-      if (idx === "") {
-        targetBanner.style.display = "none";
-        targetHudLabel.style.display = "none";
+      const val = e.target.value;
+      if (val === "") {
+        selectSimaPointByIndex(-1);
         return;
       }
-
-      const pt = simaPoints[idx];
-      inputX.value = pt.x;
-      inputY.value = pt.y;
-      inputZ.value = pt.z !== null ? pt.z : "";
-
-      const labelText = `No.${pt.id} [${pt.name}]`;
-      targetBanner.style.display = "block";
-      targetNameEl.textContent = labelText;
-
-      targetHudLabel.style.display = "inline-block";
-      targetHudLabel.textContent = `目標: ${labelText}`;
-
-      if (isNavigating) {
-        updateNavigationMetrics();
-      }
+      selectSimaPointByIndex(parseInt(val, 10));
     });
 
-    // 手動で座標が書き換えられた場合も即反映
-    [inputX, inputY, inputZ, coordSystemSelect].forEach(el => {
+    // 手動で任意の座標が入力・変更された場合
+    [inputX, inputY, inputZ].forEach(el => {
       el.addEventListener("input", () => {
+        selectedPointIndex = -1;
+        pointSelect.value = "";
+        targetBanner.style.display = "none";
+
+        const tx = parseCleanNumber(inputX.value);
+        const ty = parseCleanNumber(inputY.value);
+        if (!isNaN(tx) && !isNaN(ty)) {
+          targetHudLabel.style.display = "inline-block";
+          targetHudLabel.textContent = "目標：任意";
+        } else {
+          targetHudLabel.style.display = "none";
+        }
+
+        updateAdjacentPointButtons();
         if (isNavigating) updateNavigationMetrics();
       });
+    });
+
+    coordSystemSelect.addEventListener("change", () => {
+      if (isNavigating) updateNavigationMetrics();
     });
 
     // 緯度経度 -> 平面直角座標 (X:北正, Y:東正) 簡易高精度変換 (GRS80)
@@ -607,7 +748,7 @@
       const targetZ = parseCleanNumber(inputZ.value);
 
       if (isNaN(targetX) || isNaN(targetY)) {
-        distDisplay.textContent = "--.--m";
+        distDisplay.textContent = "測点まで--.--m";
         return;
       }
 
@@ -626,7 +767,7 @@
       const distance = Math.hypot(dx, dy);
       let azimuth = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
 
-      distDisplay.textContent = `${distance.toFixed(2)}m`;
+      distDisplay.textContent = `測点まで${distance.toFixed(2)}m`;
       bearingDisplay.textContent = `方位角: ${azimuth.toFixed(1)}°`;
 
       if (!isNaN(targetZ) && currentAlt !== null) {
@@ -704,6 +845,33 @@
       }
     }
 
+    // ナビ停止共通関数
+    function stopNavigation() {
+      isNavigating = false;
+      startNavBtn.textContent = "ナビゲーション開始";
+      startNavBtn.classList.remove("active");
+      floatingStopBtn.disabled = true;
+
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      stopCamera();
+      if (wakeLock !== null) {
+        wakeLock.release();
+        wakeLock = null;
+      }
+      distDisplay.textContent = "測点まで--.--m";
+      gpsStatusEl.textContent = "ナビゲーションを停止しました";
+    }
+
+    // フローティング側の「ナビ停止」ボタン
+    floatingStopBtn.addEventListener("click", () => {
+      if (isNavigating) {
+        stopNavigation();
+      }
+    });
+
     // ナビゲーション開始 / 停止ボタン
     startNavBtn.addEventListener("click", async () => {
       if (!isNavigating) {
@@ -714,16 +882,17 @@
           return;
         }
 
-        // 手入力の場合もHUDにターゲット座標を表示
-        if (pointSelect.value === "") {
+        // 手入力（任意）の場合の目標ラベル表示
+        if (selectedPointIndex === -1) {
           targetHudLabel.style.display = "inline-block";
-          targetHudLabel.textContent = `目標: X=${tx}, Y=${ty}`;
+          targetHudLabel.textContent = "目標：任意";
         }
 
         isNavigating = true;
         startNavBtn.textContent = "ナビゲーション停止";
         startNavBtn.classList.add("active");
-        distDisplay.textContent = "測位中...";
+        floatingStopBtn.disabled = false;
+        distDisplay.textContent = "測点まで測位中...";
         gpsStatusEl.textContent = "GPSとセンサーを起動しています...";
 
         // ナビ開始と同時に下部の設定パネルを自動で閉じてAR画面へ切り替え
@@ -744,7 +913,7 @@
             },
             (err) => {
               gpsStatusEl.textContent = `GPSエラー: ${err.message}`;
-              distDisplay.textContent = "GPS待機";
+              distDisplay.textContent = "測点までGPS待機";
             },
             {
               enableHighAccuracy: true,
@@ -756,19 +925,7 @@
           gpsStatusEl.textContent = "この端末はGPSに対応していません";
         }
       } else {
-        isNavigating = false;
-        startNavBtn.textContent = "ナビゲーション開始";
-        startNavBtn.classList.remove("active");
-        if (watchId !== null) {
-          navigator.geolocation.clearWatch(watchId);
-          watchId = null;
-        }
-        stopCamera();
-        if (wakeLock !== null) {
-          wakeLock.release();
-          wakeLock = null;
-        }
-        gpsStatusEl.textContent = "ナビゲーションを停止しました";
+        stopNavigation();
       }
     });
   </script>
