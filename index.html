@@ -309,6 +309,33 @@
       grid-template-columns: 1fr 1fr;
       gap: 10px;
     }
+    .z-option-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #444;
+      background: #1a2332;
+      min-height: 42px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .z-option-box input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      accent-color: #00e5ff;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .z-option-label {
+      font-size: 14px;
+      font-weight: bold;
+      color: #e0f2fe;
+      line-height: 1.25;
+      margin: 0;
+      cursor: pointer;
+    }
     .btn-primary {
       width: 100%;
       padding: 14px;
@@ -425,10 +452,29 @@
         </div>
       </div>
 
-      <!-- 標高 Z 入力 -->
-      <div class="form-group">
-        <label for="input-z">標高 Z (m) ※任意</label>
-        <input type="text" inputmode="decimal" id="input-z" placeholder="例: 89.083">
+      <!-- 標高 Z 入力 & 日本測地系変換オプション -->
+      <div class="coord-grid">
+        <div class="form-group">
+          <label for="input-z">標高 Z (m) ※任意</label>
+          <input type="text" inputmode="decimal" id="input-z" placeholder="例: 89.083">
+        </div>
+        <div class="form-group">
+          <label style="visibility: hidden;">オプション</label>
+          <label class="z-option-box" for="tokyo-datum-checkbox">
+            <input type="checkbox" id="tokyo-datum-checkbox">
+            <span class="z-option-label">日本測地系変換</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 世界測地系変換後の座標案内ボックス -->
+      <div id="jgd-converted-box" style="display: none; background: #132a22; border: 1px solid #00e676; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px;">
+        <div style="font-size: 12px; font-weight: bold; color: #69f0ae; margin-bottom: 4px;">
+          世界測地系 (JGD) 変換後座標
+        </div>
+        <div id="jgd-converted-coords" style="font-size: 14px; font-weight: bold; color: #ffffff; line-height: 1.45;">
+          X: --- m / Y: --- m
+        </div>
       </div>
 
       <button type="button" id="start-nav-btn" class="btn-primary">ナビゲーション開始</button>
@@ -490,6 +536,9 @@
     const inputX = document.getElementById("input-x");
     const inputY = document.getElementById("input-y");
     const inputZ = document.getElementById("input-z");
+    const tokyoDatumCheckbox = document.getElementById("tokyo-datum-checkbox");
+    const jgdConvertedBox = document.getElementById("jgd-converted-box");
+    const jgdConvertedCoords = document.getElementById("jgd-converted-coords");
 
     const hudHeader = document.getElementById("hud-header");
     const distDisplay = document.getElementById("distance-display");
@@ -657,6 +706,7 @@
       targetHudLabel.textContent = `目標：${labelText}`;
 
       updateAdjacentPointButtons();
+      updateJgdConversionGuide();
 
       if (isNavigating) {
         updateNavigationMetrics();
@@ -791,11 +841,18 @@
         }
 
         updateAdjacentPointButtons();
+        updateJgdConversionGuide();
         if (isNavigating) updateNavigationMetrics();
       });
     });
 
     coordSystemSelect.addEventListener("change", () => {
+      updateJgdConversionGuide();
+      if (isNavigating) updateNavigationMetrics();
+    });
+
+    tokyoDatumCheckbox.addEventListener("change", () => {
+      updateJgdConversionGuide();
       if (isNavigating) updateNavigationMetrics();
     });
 
@@ -856,13 +913,124 @@
       return { x, y };
     }
 
+    // 平面直角座標 (X:北正, Y:東正) -> 緯度経度 逆変換（指定楕円体：a, f 対応）
+    function planeXYToLatLon(x, y, sysNum, a = 6378137.0, f = 1 / 298.257222101) {
+      const origin = JGD_ORIGINS[sysNum] || JGD_ORIGINS[15];
+      const lat0 = origin[0] * Math.PI / 180;
+      const lon0 = origin[1] * Math.PI / 180;
+
+      const e2 = 2 * f - f * f;
+      const ep2 = e2 / (1 - e2);
+      const m0 = 0.9999;
+
+      const n = f / (2 - f);
+      const A0 = 1 + (n * n) / 4 + (n * n * n * n) / 64;
+      const A2 = (3 / 2) * (n - (n * n * n) / 8);
+      const A4 = (15 / 16) * (n * n - (n * n * n * n) / 4);
+      const A6 = (35 / 48) * (n * n * n);
+
+      const calcS = (phi) => (a / (1 + n)) * (
+        A0 * phi -
+        A2 * Math.sin(2 * phi) +
+        A4 * Math.sin(4 * phi) -
+        A6 * Math.sin(6 * phi)
+      );
+
+      const s0 = calcS(lat0);
+      const sTarget = s0 + x / m0;
+
+      // 子午線弧長から緯度 phi_f をニュートン法で求める
+      let phiF = lat0 + (x / m0) / (a * (1 - e2));
+      for (let i = 0; i < 8; i++) {
+        const sCur = calcS(phiF);
+        const mCur = a * (1 - e2) / Math.pow(1 - e2 * Math.sin(phiF) * Math.sin(phiF), 1.5);
+        phiF = phiF + (sTarget - sCur) / mCur;
+      }
+
+      const sinF = Math.sin(phiF);
+      const cosF = Math.cos(phiF);
+      const tanF = Math.tan(phiF);
+      const NF = a / Math.sqrt(1 - e2 * sinF * sinF);
+      const etaF2 = ep2 * cosF * cosF;
+      const tF2 = tanF * tanF;
+
+      const yOverM0NF = y / (m0 * NF);
+      const yOverM0NF2 = yOverM0NF * yOverM0NF;
+
+      const lat = phiF - (tanF * yOverM0NF2 / 2) * (
+        1 - ((5 + 3 * tF2 + etaF2 - 9 * etaF2 * tF2) * yOverM0NF2) / 12
+      );
+      const lon = lon0 + (yOverM0NF / cosF) * (
+        1 - ((1 + 2 * tF2 + etaF2) * yOverM0NF2) / 6
+      );
+
+      return {
+        lat: lat * 180 / Math.PI,
+        lon: lon * 180 / Math.PI
+      };
+    }
+
+    // 日本測地系 (Tokyo Datum / Bessel 1841) 緯度経度 -> 世界測地系 (JGD / GRS80) 緯度経度変換
+    function tokyoToJgdLatLon(latDeg, lonDeg) {
+      const dLatSec = 0.00010695 * latDeg * latDeg - 0.0046015 * latDeg + 10.69557;
+      const dLonSec = 0.000046643 * latDeg * latDeg - 0.0032851 * latDeg + 10.66861;
+      return {
+        lat: latDeg - dLatSec / 3600,
+        lon: lonDeg - dLonSec / 3600
+      };
+    }
+
+    // 入力座標（X, Y）を世界測地系（JGD / GRS80）平面直角座標へ変換する
+    // チェックON時は入力座標を日本測地系（Bessel 1841）として逆投影し、世界測地系へ変換したうえでJGD平面直角座標へ投影する
+    function convertInputToJgdPlaneXY(rawX, rawY, sysNum, isTokyoInput) {
+      if (isNaN(rawX) || isNaN(rawY)) return null;
+      if (!isTokyoInput) {
+        return { x: rawX, y: rawY, isConverted: false };
+      }
+      const besselA = 6377397.155;
+      const besselF = 1 / 299.1528128;
+      const tokyoLL = planeXYToLatLon(rawX, rawY, sysNum, besselA, besselF);
+      const jgdLL = tokyoToJgdLatLon(tokyoLL.lat, tokyoLL.lon);
+      const jgdXY = latLonToPlaneXY(jgdLL.lat, jgdLL.lon, sysNum);
+      return { x: jgdXY.x, y: jgdXY.y, isConverted: true };
+    }
+
+    // 世界測地系変換後の座標案内表示を更新
+    function updateJgdConversionGuide() {
+      const rawX = parseCleanNumber(inputX.value);
+      const rawY = parseCleanNumber(inputY.value);
+      const useTokyoInput = Boolean(tokyoDatumCheckbox && tokyoDatumCheckbox.checked);
+
+      if (!useTokyoInput || isNaN(rawX) || isNaN(rawY)) {
+        jgdConvertedBox.style.display = "none";
+        jgdConvertedCoords.textContent = "X: --- m / Y: --- m";
+        return null;
+      }
+
+      const sysNum = parseInt(coordSystemSelect.value, 10);
+      const converted = convertInputToJgdPlaneXY(rawX, rawY, sysNum, true);
+      if (!converted) {
+        jgdConvertedBox.style.display = "none";
+        return null;
+      }
+
+      jgdConvertedBox.style.display = "block";
+      jgdConvertedCoords.textContent = `X: ${converted.x.toFixed(3)} m / Y: ${converted.y.toFixed(3)} m (第${sysNum}系・JGD)`;
+      return converted;
+    }
+
     // 距離・方位角・高低差の計算と画面更新
     function updateNavigationMetrics() {
-      const targetX = parseCleanNumber(inputX.value);
-      const targetY = parseCleanNumber(inputY.value);
+      const rawX = parseCleanNumber(inputX.value);
+      const rawY = parseCleanNumber(inputY.value);
       const targetZ = parseCleanNumber(inputZ.value);
+      const sysNum = parseInt(coordSystemSelect.value, 10);
+      const useTokyoInput = Boolean(tokyoDatumCheckbox && tokyoDatumCheckbox.checked);
 
-      if (isNaN(targetX) || isNaN(targetY)) {
+      const convertedTarget = convertInputToJgdPlaneXY(rawX, rawY, sysNum, useTokyoInput);
+      updateJgdConversionGuide();
+
+      if (!convertedTarget || isNaN(convertedTarget.x) || isNaN(convertedTarget.y)) {
         distDisplay.textContent = "測点まで--.--m";
         resetProximityUI();
         return;
@@ -872,12 +1040,12 @@
         return;
       }
 
-      const sysNum = parseInt(coordSystemSelect.value, 10);
+      // 現在地（GPS）は世界測地系（JGD）のまま平面直角座標へ投影し、変換後の目標座標と比較する
       const currentXY = latLonToPlaneXY(currentLat, currentLon, sysNum);
 
       // Xは北正、Yは東正
-      const dx = targetX - currentXY.x;
-      const dy = targetY - currentXY.y;
+      const dx = convertedTarget.x - currentXY.x;
+      const dy = convertedTarget.y - currentXY.y;
 
       const distance = Math.hypot(dx, dy);
       let azimuth = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
