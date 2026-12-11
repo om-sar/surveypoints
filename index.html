@@ -340,6 +340,18 @@
       color: transparent;
       cursor: default;
     }
+    .mode-toggle-btn {
+      background: rgba(0, 131, 143, 0.92);
+      color: #ffffff;
+      border: 1px solid #00e5ff;
+      font-size: 13px;
+      padding: 10px 6px;
+    }
+    .mode-toggle-btn.off {
+      background: rgba(38, 50, 56, 0.88);
+      color: #90a4ae;
+      border: 1px solid #546e7a;
+    }
     /* 操作パネル */
     .control-panel {
       position: relative;
@@ -515,6 +527,9 @@
 
   <!-- 「パネルを隠す」押下後のフローティングコントロール -->
   <div id="hidden-panel-controls">
+    <div class="floating-row" id="nav-power-controls" style="display: none; grid-template-columns: 1fr;">
+      <button type="button" id="toggle-ar-btn" class="floating-btn mode-toggle-btn">🎯 AR表示: ON</button>
+    </div>
     <div class="floating-row">
       <button type="button" id="reopen-panel-btn" class="floating-btn">座標設定</button>
       <button type="button" id="floating-nav-toggle-btn" class="floating-btn stopped">ナビ開始</button>
@@ -652,6 +667,7 @@
     let simaPoints = [];
     let selectedPointIndex = -1;
     let isNavigating = false;
+    let isArEnabled = true;
     let watchId = null;
     let wakeLock = null;
     let currentLat = null;
@@ -691,6 +707,8 @@
     const togglePanelBtn = document.getElementById("toggle-panel-btn");
 
     const hiddenPanelControls = document.getElementById("hidden-panel-controls");
+    const navPowerControls = document.getElementById("nav-power-controls");
+    const toggleArBtn = document.getElementById("toggle-ar-btn");
     const reopenPanelBtn = document.getElementById("reopen-panel-btn");
     const floatingNavToggleBtn = document.getElementById("floating-nav-toggle-btn");
     const prevPointBtn = document.getElementById("prev-point-btn");
@@ -698,6 +716,23 @@
 
     const controlPanel = document.getElementById("control-panel");
     const cameraBg = document.getElementById("camera-bg");
+
+    // AR表示トグルボタンの表示同期（ナビ中のみ表示／OFF時はカメラも連動停止）
+    function syncPowerSaveButtons() {
+      if (isNavigating) {
+        navPowerControls.style.display = "grid";
+      } else {
+        navPowerControls.style.display = "none";
+      }
+
+      if (isArEnabled) {
+        toggleArBtn.textContent = "🎯 AR表示: ON";
+        toggleArBtn.classList.remove("off");
+      } else {
+        toggleArBtn.textContent = "🎯 AR表示: OFF";
+        toggleArBtn.classList.add("off");
+      }
+    }
 
     // フローティング側の「ナビ開始 / ナビ停止」ボタン表示同期
     function syncFloatingNavButton() {
@@ -708,6 +743,7 @@
         floatingNavToggleBtn.textContent = "ナビ開始";
         floatingNavToggleBtn.classList.add("stopped");
       }
+      syncPowerSaveButtons();
     }
 
     // 近接状態（5m接近・3m到達）のUI反映と通知
@@ -785,7 +821,7 @@
     }
 
     function updateSpatialTargetMarker(distance, signedAngleDeg, dz) {
-      if (!isNavigating || isNaN(distance)) {
+      if (!isNavigating || !isArEnabled || isNaN(distance)) {
         spatialMarkerEl.style.display = "none";
         return;
       }
@@ -1264,8 +1300,9 @@
 
     }
 
-    // 方位センサー取得 (iOS許可対応)
+    // 方位センサー取得・解除 (iOS許可対応)
     async function initOrientationSensor() {
+      window.removeEventListener("deviceorientation", handleOrientation, true);
       if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
         try {
           const response = await DeviceOrientationEvent.requestPermission();
@@ -1278,6 +1315,10 @@
       } else {
         window.addEventListener("deviceorientation", handleOrientation, true);
       }
+    }
+
+    function stopOrientationSensor() {
+      window.removeEventListener("deviceorientation", handleOrientation, true);
     }
 
     function handleOrientation(event) {
@@ -1348,6 +1389,10 @@
 
       setPanelVisibility(false);
 
+      // ナビ開始時はAR表示（カメラ＋AR）をデフォルトON（これまで通り）
+      isArEnabled = true;
+      syncPowerSaveButtons();
+
       await initOrientationSensor();
       await startCamera();
       await requestWakeLock();
@@ -1389,7 +1434,10 @@
         navigator.geolocation.clearWatch(watchId);
         watchId = null;
       }
+      stopOrientationSensor();
       stopCamera();
+      isArEnabled = true;
+      syncPowerSaveButtons();
       if (wakeLock !== null) {
         wakeLock.release().catch(() => {});
         wakeLock = null;
@@ -1397,6 +1445,22 @@
       resetProximityUI();
       distDisplay.textContent = "測点まで--.--m";
     }
+
+    // ナビ中の「AR表示: ON/OFF」切替（OFFでARマーカー・方位センサー・カメラをすべて停止、ONで再開）
+    toggleArBtn.addEventListener("click", async () => {
+      if (!isNavigating) return;
+      isArEnabled = !isArEnabled;
+      syncPowerSaveButtons();
+      if (isArEnabled) {
+        await initOrientationSensor();
+        await startCamera();
+        updateNavigationMetrics();
+      } else {
+        stopOrientationSensor();
+        stopCamera();
+        spatialMarkerEl.style.display = "none";
+      }
+    });
 
     // フローティング側の「ナビ停止 / ナビ開始」ボタン
     floatingNavToggleBtn.addEventListener("click", async () => {
