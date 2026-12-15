@@ -1104,47 +1104,131 @@
       return null;
     }
 
-    // 外部依存なしで .kmz (ZIP) 内から .kml テキストを取り出す軽量解凍処理
+        // 外部依存なしで .kmz (ZIP) 内から .kml テキストを取り出す軽量解凍処理
+    // ZIPの Central Directory / Local File Header の両方に対応し、データディスクリプタ（フラグbit3）や末尾パディングも安全に処理する
     function extractKmlFromKmzBuffer(arrayBuffer) {
       const bytes = new Uint8Array(arrayBuffer);
       const view = new DataView(arrayBuffer);
       const decoder = new TextDecoder("utf-8");
-      let offset = 0;
 
-      while (offset + 30 <= bytes.length) {
+      function readEntryAt(offset) {
+        if (offset + 30 > bytes.length) return null;
         const sig = view.getUint32(offset, true);
-        if (sig !== 0x04034b50) break; // Local file header signature
+        if (sig !== 0x04034b50) return null;
 
+        const flags = view.getUint16(offset + 6, true);
         const compressionMethod = view.getUint16(offset + 8, true);
-        const compressedSize = view.getUint32(offset + 18, true);
+        let compressedSize = view.getUint32(offset + 18, true);
         const fileNameLen = view.getUint16(offset + 26, true);
         const extraLen = view.getUint16(offset + 28, true);
 
         const nameStart = offset + 30;
         const nameEnd = nameStart + fileNameLen;
-        if (nameEnd > bytes.length) break;
+        if (nameEnd > bytes.length) return null;
         const entryName = decoder.decode(bytes.subarray(nameStart, nameEnd));
 
         const dataStart = nameEnd + extraLen;
-        const dataEnd = dataStart + compressedSize;
-        if (dataEnd > bytes.length) break;
+        if (dataStart > bytes.length) return null;
 
-        if (/\.kml$/i.test(entryName)) {
-          const compData = bytes.subarray(dataStart, dataEnd);
-          if (compressionMethod === 0) {
-            return decoder.decode(compData);
+        // データディスクリプタ使用時（bit 3）や compressedSize=0 の場合は deflate ストリーム終端を直接探索
+        if (compressionMethod === 8 && (compressedSize === 0 || (flags & 0x0008))) {
+          const rawStream = bytes.subarray(dataStart);
+          const inflated = inflateRawDeflateStream(rawStream, decoder);
+          const nextOffset = dataStart + inflated.consumedBytes;
+          return {
+            entryName,
+            compressionMethod,
+            text: inflated.text,
+            nextOffset
+          };
+        }
+
+        const dataEnd = Math.min(bytes.length, dataStart + compressedSize);
+        const compData = bytes.subarray(dataStart, dataEnd);
+        let text = null;
+        if (compressionMethod === 0) {
+          text = decoder.decode(compData);
+        } else if (compressionMethod === 8) {
+          text = inflateRawDeflateStream(compData, decoder).text;
+        }
+        return {
+          entryName,
+          compressionMethod,
+          text,
+          nextOffset: dataEnd
+        };
+      }
+
+      // まず Central Directory（EOCD: 0x06054b50）から正確なエントリ一覧を探索
+      let eocdPos = -1;
+      const minEocdPos = Math.max(0, bytes.length - 65557);
+      for (let i = bytes.length - 22; i >= minEocdPos; i--) {
+        if (view.getUint32(i, true) === 0x06054b50) {
+          eocdPos = i;
+          break;
+        }
+      }
+
+      if (eocdPos !== -1) {
+        const cdEntries = view.getUint16(eocdPos + 10, true);
+        let cdOffset = view.getUint32(eocdPos + 16, true);
+        for (let idx = 0; idx < cdEntries && cdOffset + 46 <= bytes.length; idx++) {
+          if (view.getUint32(cdOffset, true) !== 0x02014b50) break;
+          const compMethod = view.getUint16(cdOffset + 10, true);
+          const compSize = view.getUint32(cdOffset + 20, true);
+          const nameLen = view.getUint16(cdOffset + 28, true);
+          const extraLen = view.getUint16(cdOffset + 30, true);
+          const commentLen = view.getUint16(cdOffset + 32, true);
+          const localHeaderOffset = view.getUint32(cdOffset + 42, true);
+
+          const cNameStart = cdOffset + 46;
+          const cNameEnd = cNameStart + nameLen;
+          if (cNameEnd <= bytes.length) {
+            const cName = decoder.decode(bytes.subarray(cNameStart, cNameEnd));
+            if (/\.kml$/i.test(cName) && localHeaderOffset + 30 <= bytes.length) {
+              const lNameLen = view.getUint16(localHeaderOffset + 26, true);
+              const lExtraLen = view.getUint16(localHeaderOffset + 28, true);
+              const lDataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
+              const lDataEnd = Math.min(bytes.length, lDataStart + compSize);
+              const compData = bytes.subarray(lDataStart, lDataEnd);
+              if (compMethod === 0) {
+                return decoder.decode(compData);
+              }
+              if (compMethod === 8) {
+                return inflateRawDeflateStream(compData, decoder).text;
+              }
+            }
           }
-          if (compressionMethod === 8) {
-            return inflateRawDeflateToString(compData, decoder);
+          cdOffset = cNameEnd + extraLen + commentLen;
+        }
+      }
+
+      // フォールバック：先頭から Local File Header を順次走査
+      let offset = 0;
+      let fallbackKml = null;
+      while (offset < bytes.length) {
+        const entry = readEntryAt(offset);
+        if (!entry) {
+          offset++;
+          continue;
+        }
+        if (/\.kml$/i.test(entry.entryName) && entry.text) {
+          if (/doc\.kml$/i.test(entry.entryName)) {
+            return entry.text;
+          }
+          if (!fallbackKml) {
+            fallbackKml = entry.text;
           }
         }
-        offset = dataEnd;
+        offset = Math.max(offset + 4, entry.nextOffset);
       }
+
+      if (fallbackKml) return fallbackKml;
       throw new Error("KMZ内に有効なKMLファイルが見つかりませんでした。");
     }
 
-    // RFC1951 Raw DEFLATE 解凍器（単一ファイルHTML完結・オフライン対応）
-    function inflateRawDeflateToString(data, decoder) {
+    // RFC1951 Raw DEFLATE 解凍器（消費バイト数も返却し、末尾パディングやデータディスクリプタに対応）
+    function inflateRawDeflateStream(data, decoder) {
       let bitPos = 0;
       const totalBits = data.length * 8;
 
@@ -1226,6 +1310,9 @@
         if (bType === 0) {
           bitPos = (bitPos + 7) & ~7;
           const byteOffset = bitPos >>> 3;
+          if (byteOffset + 4 > data.length) {
+            throw new Error("DEFLATEデータ終端に達しました。");
+          }
           const len = data[byteOffset] | (data[byteOffset + 1] << 8);
           bitPos += 32;
           for (let i = 0; i < len; i++) {
@@ -1286,7 +1373,12 @@
           throw new Error("未対応のDEFLATEブロック種別です。");
         }
       }
-      return decoder.decode(new Uint8Array(out));
+
+      const consumedBytes = Math.ceil(bitPos / 8);
+      return {
+        text: decoder.decode(new Uint8Array(out)),
+        consumedBytes
+      };
     }
 
     // KMLテキストを解析し、平面直角座標(X, Y, Z)と色を抽出したポイント配列を返す
@@ -1373,7 +1465,18 @@
           }
         }
 
-        const planeXY = latLonToPlaneXY(lat, lon, sysNum);
+        // ExtendedData 内にＸ座標値・Ｙ座標値があるか確認（なければ緯度経度から平面直角座標へ変換）
+        let planeXY = latLonToPlaneXY(lat, lon, sysNum);
+        const fullText = pm.textContent || "";
+        const extXMatch = fullText.match(/[ＸX]座標値[：:]\s*([-+0-9.]+)/);
+        const extYMatch = fullText.match(/[ＹY]座標値[：:]\s*([-+0-9.]+)/);
+        if (extXMatch && extYMatch) {
+          const ex = parseFloat(extXMatch[1]);
+          const ey = parseFloat(extYMatch[1]);
+          if (!isNaN(ex) && !isNaN(ey)) {
+            planeXY = { x: ex, y: ey };
+          }
+        }
         results.push({
           id: `K${ptIndex}`,
           name: pmName,
