@@ -577,15 +577,15 @@
       <!-- SIMAファイルアップロード＆測点選択 -->
       <div class="sima-box">
         <div class="form-group" style="margin-bottom: 8px;">
-          <label>📂 SIMAファイル読込 (.sim)</label>
-          <label for="sima-file-input" class="file-upload-btn">ファイルを選択 (.sim / テキスト)</label>
+          <label>📂 座標・マイマップ読込 (.sim / .kml / .kmz)</label>
+          <label for="sima-file-input" class="file-upload-btn">ファイルを選択 (.sim / .kml / .kmz)</label>
           <input type="file" id="sima-file-input" style="display: none;">
           <div id="sima-file-name">未選択</div>
         </div>
         <div class="form-group" style="margin-bottom: 0;">
           <label for="sima-point-select">📍 測点リスト選択 (<span id="sima-point-count">0点</span>)</label>
           <select id="sima-point-select" disabled>
-            <option value="">-- SIMAファイルを読み込んでください --</option>
+            <option value="">-- SIMA / KML / KMZ を読み込んでください --</option>
           </select>
         </div>
         <div id="active-target-banner">
@@ -900,6 +900,64 @@
       }
     }
 
+    // 目標ポイントの色スタイルをARマーカー・バナー・HUDに適用
+    function applyPointColorStyle(pt) {
+      const hexColor = (pt && /^#[0-9a-fA-F]{6}$/.test(pt.color)) ? pt.color : null;
+      const pinBadge = spatialMarkerEl.querySelector(".spatial-pin-badge");
+      const beaconRing = spatialMarkerEl.querySelector(".spatial-beacon-ring");
+      const stemEl = spatialMarkerEl.querySelector(".spatial-stem");
+
+      if (!hexColor) {
+        if (pinBadge) {
+          pinBadge.style.background = "";
+          pinBadge.style.borderColor = "";
+          pinBadge.style.color = "";
+          pinBadge.style.boxShadow = "";
+        }
+        if (beaconRing) {
+          beaconRing.style.borderColor = "";
+          beaconRing.style.background = "";
+          beaconRing.style.boxShadow = "";
+        }
+        if (stemEl) {
+          stemEl.style.background = "";
+        }
+        targetBanner.style.background = "#005bb5";
+        targetBanner.style.color = "#ffffff";
+        targetHudLabel.style.background = "rgba(0, 91, 181, 0.92)";
+        targetHudLabel.style.borderColor = "#4da3ff";
+        targetHudLabel.style.color = "#ffffff";
+        return;
+      }
+
+      const r = parseInt(hexColor.slice(1, 3), 16);
+      const g = parseInt(hexColor.slice(3, 5), 16);
+      const b = parseInt(hexColor.slice(5, 7), 16);
+      const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      const readableText = luminance > 0.62 ? "#000000" : "#ffffff";
+
+      if (pinBadge) {
+        pinBadge.style.background = `rgba(${r}, ${g}, ${b}, 0.28)`;
+        pinBadge.style.borderColor = hexColor;
+        pinBadge.style.color = "#ffffff";
+        pinBadge.style.boxShadow = `0 0 15px rgba(${r}, ${g}, ${b}, 0.65)`;
+      }
+      if (beaconRing) {
+        beaconRing.style.borderColor = hexColor;
+        beaconRing.style.background = `rgba(${r}, ${g}, ${b}, 0.32)`;
+        beaconRing.style.boxShadow = `0 0 16px rgba(${r}, ${g}, ${b}, 0.85)`;
+      }
+      if (stemEl) {
+        stemEl.style.background = `linear-gradient(to bottom, ${hexColor}, rgba(${r}, ${g}, ${b}, 0))`;
+      }
+
+      targetBanner.style.background = `rgba(${r}, ${g}, ${b}, 0.9)`;
+      targetBanner.style.color = readableText;
+      targetHudLabel.style.background = `rgba(${r}, ${g}, ${b}, 0.92)`;
+      targetHudLabel.style.borderColor = hexColor;
+      targetHudLabel.style.color = readableText;
+    }
+
     // 指定インデックスの測点を選択状態にする共通処理
     function selectSimaPointByIndex(idx) {
       if (idx < 0 || idx >= simaPoints.length) {
@@ -907,6 +965,7 @@
         pointSelect.value = "";
         targetBanner.style.display = "none";
         targetHudLabel.style.display = "none";
+        applyPointColorStyle(null);
         updateAdjacentPointButtons();
         return;
       }
@@ -915,17 +974,27 @@
       pointSelect.value = String(idx);
       const pt = simaPoints[idx];
 
+      // KML/KMZ（世界測地系 lat/lon 由来）の場合は日本測地系補正チェックを外す
+      if (pt.sourceType === "kml" && tokyoDatumCheckbox) {
+        tokyoDatumCheckbox.checked = false;
+      }
+
       inputX.value = pt.x;
       inputY.value = pt.y;
       inputZ.value = pt.z !== null ? pt.z : "";
 
-      const labelText = `No.${pt.id} [${pt.name}]`;
+      const colorDot = pt.color ? `● ` : "";
+      const labelText = pt.sourceType === "kml"
+        ? `${colorDot}${pt.name}`
+        : `No.${pt.id} [${pt.name}]`;
+
       targetBanner.style.display = "block";
       targetNameEl.textContent = labelText;
 
       targetHudLabel.style.display = "inline-block";
       targetHudLabel.textContent = `目標：${labelText}`;
 
+      applyPointColorStyle(pt);
       updateAdjacentPointButtons();
       updateJgdConversionGuide();
 
@@ -946,26 +1015,418 @@
       }
     });
 
-    // 1. SIMAファイル読込処理
+    // カラーコード（#RRGGBB）から最も近い視認用カラー絵文字を返す
+    function getColorSwatchEmoji(hexColor) {
+      if (!/^#[0-9a-fA-F]{6}$/.test(hexColor || "")) return "📍";
+      const r = parseInt(hexColor.slice(1, 3), 16);
+      const g = parseInt(hexColor.slice(3, 5), 16);
+      const b = parseInt(hexColor.slice(5, 7), 16);
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      if (maxC - minC < 35) {
+        return maxC > 170 ? "⚪" : "⚫";
+      }
+      const palette = [
+        { emoji: "🔴", rgb: [239, 68, 68] },
+        { emoji: "🟠", rgb: [249, 115, 22] },
+        { emoji: "🟡", rgb: [234, 179, 8] },
+        { emoji: "🟢", rgb: [34, 197, 94] },
+        { emoji: "🔵", rgb: [59, 130, 246] },
+        { emoji: "🟣", rgb: [168, 85, 247] },
+        { emoji: "🩷", rgb: [236, 72, 153] },
+        { emoji: "🟤", rgb: [146, 64, 14] }
+      ];
+      let best = palette[4];
+      let bestDist = Infinity;
+      for (const item of palette) {
+        const d = (r - item.rgb[0]) ** 2 + (g - item.rgb[1]) ** 2 + (b - item.rgb[2]) ** 2;
+        if (d < bestDist) {
+          bestDist = d;
+          best = item;
+        }
+      }
+      return best.emoji;
+    }
+
+    // KMLの8桁色文字列（AABBGGRR）または #RRGGBB / 色名 を #RRGGBB に正規化
+    function normalizeKmlColor(rawColor) {
+      if (!rawColor) return null;
+      const s = String(rawColor).trim().toLowerCase().replace(/^#/, "");
+      if (/^[0-9a-f]{8}$/.test(s)) {
+        // KML標準は AABBGGRR
+        const rr = s.slice(6, 8);
+        const gg = s.slice(4, 6);
+        const bb = s.slice(2, 4);
+        return `#${rr}${gg}${bb}`;
+      }
+      if (/^[0-9a-f]{6}$/.test(s)) {
+        return `#${s}`;
+      }
+      const namedColors = {
+        red: "#ef4444",
+        orange: "#f97316",
+        yellow: "#eab308",
+        green: "#22c55e",
+        blue: "#3b82f6",
+        purple: "#a855f7",
+        pink: "#ec4899",
+        brown: "#92400e",
+        white: "#f8fafc",
+        black: "#334155"
+      };
+      return namedColors[s] || null;
+    }
+
+    // マイマップのアイコンURL/hrefから色または種別色を推定
+    function inferColorFromIconHref(href) {
+      if (!href) return null;
+      const lower = String(href).toLowerCase();
+      // マイマップURLクエリ内の color=xxxxxx などを検出
+      const colorParam = lower.match(/(?:color|iconcolor)=([0-9a-f]{6}|[0-9a-f]{8})/);
+      if (colorParam) {
+        return normalizeKmlColor(colorParam[1]);
+      }
+      const mapRules = [
+        { keys: ["red", "1467", "1528", "1577", "1899", "赤"], hex: "#ef4444" },
+        { keys: ["orange", "amber", "橙", "オレンジ"], hex: "#f97316" },
+        { keys: ["yellow", "gold", "黄"], hex: "#eab308" },
+        { keys: ["green", "lime", "緑"], hex: "#22c55e" },
+        { keys: ["blue", "cyan", "sky", "青", "水色"], hex: "#00e5ff" },
+        { keys: ["purple", "violet", "紫"], hex: "#a855f7" },
+        { keys: ["pink", "magenta", "桃", "ピンク"], hex: "#ec4899" },
+        { keys: ["brown", "茶"], hex: "#92400e" }
+      ];
+      for (const rule of mapRules) {
+        if (rule.keys.some(k => lower.includes(k))) {
+          return rule.hex;
+        }
+      }
+      return null;
+    }
+
+    // 外部依存なしで .kmz (ZIP) 内から .kml テキストを取り出す軽量解凍処理
+    function extractKmlFromKmzBuffer(arrayBuffer) {
+      const bytes = new Uint8Array(arrayBuffer);
+      const view = new DataView(arrayBuffer);
+      const decoder = new TextDecoder("utf-8");
+      let offset = 0;
+
+      while (offset + 30 <= bytes.length) {
+        const sig = view.getUint32(offset, true);
+        if (sig !== 0x04034b50) break; // Local file header signature
+
+        const compressionMethod = view.getUint16(offset + 8, true);
+        const compressedSize = view.getUint32(offset + 18, true);
+        const fileNameLen = view.getUint16(offset + 26, true);
+        const extraLen = view.getUint16(offset + 28, true);
+
+        const nameStart = offset + 30;
+        const nameEnd = nameStart + fileNameLen;
+        if (nameEnd > bytes.length) break;
+        const entryName = decoder.decode(bytes.subarray(nameStart, nameEnd));
+
+        const dataStart = nameEnd + extraLen;
+        const dataEnd = dataStart + compressedSize;
+        if (dataEnd > bytes.length) break;
+
+        if (/\.kml$/i.test(entryName)) {
+          const compData = bytes.subarray(dataStart, dataEnd);
+          if (compressionMethod === 0) {
+            return decoder.decode(compData);
+          }
+          if (compressionMethod === 8) {
+            return inflateRawDeflateToString(compData, decoder);
+          }
+        }
+        offset = dataEnd;
+      }
+      throw new Error("KMZ内に有効なKMLファイルが見つかりませんでした。");
+    }
+
+    // RFC1951 Raw DEFLATE 解凍器（単一ファイルHTML完結・オフライン対応）
+    function inflateRawDeflateToString(data, decoder) {
+      let bitPos = 0;
+      const totalBits = data.length * 8;
+
+      function readBits(n) {
+        if (bitPos + n > totalBits) {
+          throw new Error("DEFLATEデータ終端に達しました。");
+        }
+        let val = 0;
+        for (let i = 0; i < n; i++) {
+          const byteIdx = (bitPos + i) >>> 3;
+          const bitIdx = (bitPos + i) & 7;
+          if ((data[byteIdx] >>> bitIdx) & 1) {
+            val |= (1 << i);
+          }
+        }
+        bitPos += n;
+        return val;
+      }
+
+      function buildHuffmanTable(lengths, maxSym) {
+        const maxLen = Math.max(1, ...lengths);
+        const count = new Int32Array(maxLen + 1);
+        for (let i = 0; i < lengths.length; i++) {
+          if (lengths[i] > 0) count[lengths[i]]++;
+        }
+        const nextCode = new Int32Array(maxLen + 1);
+        let code = 0;
+        for (let bits = 1; bits <= maxLen; bits++) {
+          code = (code + count[bits - 1]) << 1;
+          nextCode[bits] = code;
+        }
+        const table = new Map();
+        for (let sym = 0; sym < lengths.length && sym < maxSym; sym++) {
+          const len = lengths[sym];
+          if (len > 0) {
+            let rev = 0;
+            const c = nextCode[len]++;
+            for (let b = 0; b < len; b++) {
+              rev = (rev << 1) | ((c >>> b) & 1);
+            }
+            table.set((len << 16) | rev, sym);
+          }
+        }
+        return { table, maxLen };
+      }
+
+      function decodeSymbol(huff) {
+        let code = 0;
+        for (let len = 1; len <= huff.maxLen; len++) {
+          code |= (readBits(1) << (len - 1));
+          const sym = huff.table.get((len << 16) | code);
+          if (sym !== undefined) return sym;
+        }
+        throw new Error("ハフマン符号の復号に失敗しました。");
+      }
+
+      const lenBase = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+      const lenExtra = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+      const distBase = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];
+      const distExtra = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+      const clOrder = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+
+      const fixedLitLen = new Array(288);
+      for (let i = 0; i <= 143; i++) fixedLitLen[i] = 8;
+      for (let i = 144; i <= 255; i++) fixedLitLen[i] = 9;
+      for (let i = 256; i <= 279; i++) fixedLitLen[i] = 7;
+      for (let i = 280; i <= 287; i++) fixedLitLen[i] = 8;
+      const fixedLitTable = buildHuffmanTable(fixedLitLen, 288);
+
+      const fixedDistLen = new Array(32).fill(5);
+      const fixedDistTable = buildHuffmanTable(fixedDistLen, 32);
+
+      const out = [];
+      let bFinal = 0;
+
+      while (!bFinal) {
+        bFinal = readBits(1);
+        const bType = readBits(2);
+        if (bType === 0) {
+          bitPos = (bitPos + 7) & ~7;
+          const byteOffset = bitPos >>> 3;
+          const len = data[byteOffset] | (data[byteOffset + 1] << 8);
+          bitPos += 32;
+          for (let i = 0; i < len; i++) {
+            out.push(data[(bitPos >>> 3) + i]);
+          }
+          bitPos += len * 8;
+        } else if (bType === 1 || bType === 2) {
+          let litTable = fixedLitTable;
+          let distTable = fixedDistTable;
+          if (bType === 2) {
+            const hLit = readBits(5) + 257;
+            const hDist = readBits(5) + 1;
+            const hClen = readBits(4) + 4;
+            const clLengths = new Array(19).fill(0);
+            for (let i = 0; i < hClen; i++) {
+              clLengths[clOrder[i]] = readBits(3);
+            }
+            const clTable = buildHuffmanTable(clLengths, 19);
+            const codeLengths = [];
+            while (codeLengths.length < hLit + hDist) {
+              const sym = decodeSymbol(clTable);
+              if (sym <= 15) {
+                codeLengths.push(sym);
+              } else if (sym === 16) {
+                const rep = readBits(2) + 3;
+                const prev = codeLengths[codeLengths.length - 1] || 0;
+                for (let r = 0; r < rep; r++) codeLengths.push(prev);
+              } else if (sym === 17) {
+                const rep = readBits(3) + 3;
+                for (let r = 0; r < rep; r++) codeLengths.push(0);
+              } else if (sym === 18) {
+                const rep = readBits(7) + 11;
+                for (let r = 0; r < rep; r++) codeLengths.push(0);
+              }
+            }
+            litTable = buildHuffmanTable(codeLengths.slice(0, hLit), hLit);
+            distTable = buildHuffmanTable(codeLengths.slice(hLit, hLit + hDist), hDist);
+          }
+
+          while (true) {
+            const sym = decodeSymbol(litTable);
+            if (sym < 256) {
+              out.push(sym);
+            } else if (sym === 256) {
+              break;
+            } else {
+              const lenIdx = sym - 257;
+              const length = lenBase[lenIdx] + (lenExtra[lenIdx] ? readBits(lenExtra[lenIdx]) : 0);
+              const distSym = decodeSymbol(distTable);
+              const distance = distBase[distSym] + (distExtra[distSym] ? readBits(distExtra[distSym]) : 0);
+              const startIdx = out.length - distance;
+              for (let k = 0; k < length; k++) {
+                out.push(out[startIdx + k]);
+              }
+            }
+          }
+        } else {
+          throw new Error("未対応のDEFLATEブロック種別です。");
+        }
+      }
+      return decoder.decode(new Uint8Array(out));
+    }
+
+    // KMLテキストを解析し、平面直角座標(X, Y, Z)と色を抽出したポイント配列を返す
+    function parseKmlText(kmlText, sysNum) {
+      const parser = new DOMParser();
+      const xmlDoc = parser.parseFromString(kmlText, "application/xml");
+      if (xmlDoc.getElementsByTagName("parsererror").length > 0) {
+        throw new Error("KML XMLの解析に失敗しました。");
+      }
+
+      const styleMapColors = new Map();
+      const styleColors = new Map();
+
+      // <Style id="..."> から色情報を収集
+      const styles = Array.from(xmlDoc.getElementsByTagName("Style"));
+      for (const st of styles) {
+        const id = st.getAttribute("id");
+        if (!id) continue;
+        const iconStyle = st.getElementsByTagName("IconStyle")[0];
+        const labelStyle = st.getElementsByTagName("LabelStyle")[0];
+        const colorEl = (iconStyle && iconStyle.getElementsByTagName("color")[0])
+          || (labelStyle && labelStyle.getElementsByTagName("color")[0]);
+        const hrefEl = iconStyle && iconStyle.getElementsByTagName("href")[0];
+        const resolved = normalizeKmlColor(colorEl && colorEl.textContent)
+          || inferColorFromIconHref(hrefEl && hrefEl.textContent);
+        if (resolved) {
+          styleColors.set(id, resolved);
+        }
+      }
+
+      // <StyleMap id="..."> から normal 側のスタイルIDを紐付け
+      const styleMaps = Array.from(xmlDoc.getElementsByTagName("StyleMap"));
+      for (const sm of styleMaps) {
+        const id = sm.getAttribute("id");
+        if (!id) continue;
+        const pairs = Array.from(sm.getElementsByTagName("Pair"));
+        for (const pair of pairs) {
+          const keyEl = pair.getElementsByTagName("key")[0];
+          const urlEl = pair.getElementsByTagName("styleUrl")[0];
+          if (keyEl && urlEl && keyEl.textContent.trim() === "normal") {
+            const targetId = urlEl.textContent.trim().replace(/^#/, "");
+            if (styleColors.has(targetId)) {
+              styleMapColors.set(id, styleColors.get(targetId));
+            }
+          }
+        }
+      }
+
+      const placemarks = Array.from(xmlDoc.getElementsByTagName("Placemark"));
+      const results = [];
+      let ptIndex = 1;
+
+      for (const pm of placemarks) {
+        const pointEl = pm.getElementsByTagName("Point")[0];
+        if (!pointEl) continue;
+        const coordsEl = pointEl.getElementsByTagName("coordinates")[0];
+        if (!coordsEl) continue;
+
+        const parts = coordsEl.textContent.trim().split(/[\s,]+/).filter(Boolean);
+        if (parts.length < 2) continue;
+
+        const lon = parseFloat(parts[0]);
+        const lat = parseFloat(parts[1]);
+        const alt = (parts.length >= 3 && !isNaN(parseFloat(parts[2]))) ? parseFloat(parts[2]) : null;
+        if (isNaN(lat) || isNaN(lon)) continue;
+
+        const nameEl = pm.getElementsByTagName("name")[0];
+        const pmName = (nameEl && nameEl.textContent.trim()) ? nameEl.textContent.trim() : `地点${ptIndex}`;
+
+        // プレースマーク直下Style -> styleUrl -> デフォルト水色の順で色を決定
+        let resolvedColor = null;
+        const inlineStyle = pm.getElementsByTagName("Style")[0];
+        if (inlineStyle) {
+          const iColor = inlineStyle.getElementsByTagName("color")[0];
+          const iHref = inlineStyle.getElementsByTagName("href")[0];
+          resolvedColor = normalizeKmlColor(iColor && iColor.textContent)
+            || inferColorFromIconHref(iHref && iHref.textContent);
+        }
+        if (!resolvedColor) {
+          const styleUrlEl = pm.getElementsByTagName("styleUrl")[0];
+          if (styleUrlEl) {
+            const refId = styleUrlEl.textContent.trim().replace(/^#/, "");
+            resolvedColor = styleMapColors.get(refId) || styleColors.get(refId) || null;
+          }
+        }
+
+        const planeXY = latLonToPlaneXY(lat, lon, sysNum);
+        results.push({
+          id: `K${ptIndex}`,
+          name: pmName,
+          x: Number(planeXY.x.toFixed(3)),
+          y: Number(planeXY.y.toFixed(3)),
+          z: alt !== null ? Number(alt.toFixed(3)) : null,
+          color: resolvedColor || "#00e5ff",
+          sourceType: "kml"
+        });
+        ptIndex++;
+      }
+
+      return results;
+    }
+
+    // 1. SIMA / KML / KMZ ファイル読込処理
     fileInput.addEventListener("change", (event) => {
       const file = event.target.files[0];
       if (!file) return;
 
       fileNameEl.textContent = `読込ファイル: ${file.name}`;
+      const lowerName = file.name.toLowerCase();
+      const sysNum = parseInt(coordSystemSelect.value, 10) || 15;
 
       const reader = new FileReader();
       reader.onload = (e) => {
         const buffer = e.target.result;
-        let text = "";
         try {
-          text = new TextDecoder("shift-jis").decode(buffer);
+          if (lowerName.endsWith(".kmz")) {
+            const kmlText = extractKmlFromKmzBuffer(buffer);
+            simaPoints = parseKmlText(kmlText, sysNum);
+          } else if (lowerName.endsWith(".kml")) {
+            const kmlText = new TextDecoder("utf-8").decode(buffer);
+            simaPoints = parseKmlText(kmlText, sysNum);
+          } else {
+            let text = "";
+            try {
+              text = new TextDecoder("shift-jis").decode(buffer);
+            } catch (err) {
+              text = new TextDecoder("utf-8").decode(buffer);
+            }
+            simaPoints = parseSimaText(text);
+          }
+          selectedPointIndex = -1;
+          populatePointList(simaPoints);
+          updateAdjacentPointButtons();
         } catch (err) {
-          text = new TextDecoder("utf-8").decode(buffer);
+          alert(`ファイル読込エラー: ${err.message || err}`);
+          simaPoints = [];
+          selectedPointIndex = -1;
+          populatePointList(simaPoints);
+          updateAdjacentPointButtons();
         }
-        simaPoints = parseSimaText(text);
-        selectedPointIndex = -1;
-        populatePointList(simaPoints);
-        updateAdjacentPointButtons();
       };
       reader.readAsArrayBuffer(file);
     });
@@ -1016,8 +1477,11 @@
       points.forEach((pt, idx) => {
         const opt = document.createElement("option");
         opt.value = idx;
-        const zInfo = pt.z !== null ? ` (Z:${pt.z}m)` : "";
-        opt.textContent = `${pt.id} : ${pt.name}${zInfo}`;
+        const zInfo = pt.z !== null ? ` (Z:${pt.z.toFixed(2)}m)` : "";
+        const prefix = pt.sourceType === "kml"
+          ? `${getColorSwatchEmoji(pt.color)} ${pt.name}`
+          : `${pt.id} : ${pt.name}`;
+        opt.textContent = `${prefix}${zInfo}`;
         pointSelect.appendChild(opt);
       });
     }
