@@ -628,6 +628,9 @@
         <div id="jgd-converted-coords" style="font-size: 14px; font-weight: bold; color: #ffffff; line-height: 1.45;">
           X: --- m / Y: --- m
         </div>
+        <div style="font-size: 11px; color: #a7f3d0; margin-top: 4px; line-height: 1.35;">
+          ※近似変換（全国平均3パラメータ／地域歪み等により数m〜の誤差あり。厳密値は国土地理院の変換ツール等を使用）
+        </div>
       </div>
 
       <button type="button" id="start-nav-btn" class="btn-primary">ナビゲーション開始</button>
@@ -827,7 +830,7 @@
       }
 
       const pt = (selectedPointIndex >= 0 && simaPoints[selectedPointIndex]) ? simaPoints[selectedPointIndex] : null;
-      const pointLabel = pt ? `${pt.id}:${pt.name}` : "目標点";
+      const pointLabel = pt ? (pt.sourceType === "kml" ? pt.name : `${pt.id}:${pt.name}`) : "目標点";
       const elevPart = (dz !== null && !isNaN(dz)) ? ` / ${dz >= 0 ? "+" : ""}${dz.toFixed(1)}m` : "";
       spatialMarkerTextEl.textContent = `${pointLabel} (${distance.toFixed(1)}m${elevPart})`;
       spatialMarkerEl.style.display = "flex";
@@ -958,6 +961,16 @@
       targetHudLabel.style.color = readableText;
     }
 
+    // 測点種別に応じた表示ラベルを返す共通フォーマッタ
+    function formatPointLabel(pt) {
+      if (!pt) return "";
+      if (pt.sourceType === "kml") {
+        const colorDot = pt.color ? "● " : "";
+        return `${colorDot}${pt.name}`;
+      }
+      return `No.${pt.id} [${pt.name}]`;
+    }
+
     // 指定インデックスの測点を選択状態にする共通処理
     function selectSimaPointByIndex(idx) {
       if (idx < 0 || idx >= simaPoints.length) {
@@ -983,10 +996,7 @@
       inputY.value = pt.y;
       inputZ.value = pt.z !== null ? pt.z : "";
 
-      const colorDot = pt.color ? `● ` : "";
-      const labelText = pt.sourceType === "kml"
-        ? `${colorDot}${pt.name}`
-        : `No.${pt.id} [${pt.name}]`;
+      const labelText = formatPointLabel(pt);
 
       targetBanner.style.display = "block";
       targetNameEl.textContent = labelText;
@@ -1077,17 +1087,54 @@
       return namedColors[s] || null;
     }
 
-    // マイマップのアイコンURL/hrefから色または種別色を推定
-    function inferColorFromIconHref(href) {
-      if (!href) return null;
-      const lower = String(href).toLowerCase();
+    // GoogleマイマップのスタイルIDまたは明示的な #RRGGBB 表記から16進カラーコードを抽出する
+    function extractHexColorFromText(rawText) {
+      if (!rawText) return null;
+      const str = String(rawText).trim();
+
+      // 1) Googleマイマップの点スタイルID（例: #icon-1899-0288D1, #icon-1899-E65100-normal）
+      const iconStyleMatch = str.match(/^#?icon-\d+-([0-9a-fA-F]{6})(?:-[a-zA-Z0-9]+)*$/i);
+      if (iconStyleMatch) {
+        return `#${iconStyleMatch[1].toLowerCase()}`;
+      }
+
+      // 2) Googleマイマップの線・ポリゴンスタイルID（例: #line-0288D1-1200-nodesc, #poly-1267FF-1200-77-nodesc）
+      const shapeStyleMatch = str.match(/^#?(?:line|poly)-([0-9a-fA-F]{6})(?:-\d+)*(?:-[a-zA-Z0-9]+)*$/i);
+      if (shapeStyleMatch) {
+        return `#${shapeStyleMatch[1].toLowerCase()}`;
+      }
+
+      // 3) 明示的な #RRGGBB 表記のみ許容（裸の6桁数字・IDの誤検出を排除）
+      const explicitHex = str.match(/(?:^|[\s:;,(=])#([0-9a-fA-F]{6})(?=$|[\s:;,)/&])/);
+      if (explicitHex) {
+        const hex = explicitHex[1].toUpperCase();
+        if (hex !== "FFFFFF" && hex !== "000000") {
+          return `#${hex.toLowerCase()}`;
+        }
+      }
+      return null;
+    }
+
+    // マイマップのアイコンURL/href/styleUrlから色または種別色を推定
+    function inferColorFromIconHref(hrefOrStyle) {
+      if (!hrefOrStyle) return null;
+      const str = String(hrefOrStyle);
+      const lower = str.toLowerCase();
+
       // マイマップURLクエリ内の color=xxxxxx などを検出
       const colorParam = lower.match(/(?:color|iconcolor)=([0-9a-f]{6}|[0-9a-f]{8})/);
       if (colorParam) {
         return normalizeKmlColor(colorParam[1]);
       }
+
+      // スタイルIDやhrefに含まれる6桁HEX（例: 0288D1, 7CB342, E65100）を直接抽出
+      const directHex = extractHexColorFromText(str);
+      if (directHex) {
+        return directHex;
+      }
+
       const mapRules = [
-        { keys: ["red", "1467", "1528", "1577", "1899", "赤"], hex: "#ef4444" },
+        { keys: ["red", "1467", "1528", "1577", "赤"], hex: "#ef4444" },
         { keys: ["orange", "amber", "橙", "オレンジ"], hex: "#f97316" },
         { keys: ["yellow", "gold", "黄"], hex: "#eab308" },
         { keys: ["green", "lime", "緑"], hex: "#22c55e" },
@@ -1403,7 +1450,8 @@
           || (labelStyle && labelStyle.getElementsByTagName("color")[0]);
         const hrefEl = iconStyle && iconStyle.getElementsByTagName("href")[0];
         const resolved = normalizeKmlColor(colorEl && colorEl.textContent)
-          || inferColorFromIconHref(hrefEl && hrefEl.textContent);
+          || inferColorFromIconHref(hrefEl && hrefEl.textContent)
+          || extractHexColorFromText(id);
         if (resolved) {
           styleColors.set(id, resolved);
         }
@@ -1448,7 +1496,7 @@
         const nameEl = pm.getElementsByTagName("name")[0];
         const pmName = (nameEl && nameEl.textContent.trim()) ? nameEl.textContent.trim() : `地点${ptIndex}`;
 
-        // プレースマーク直下Style -> styleUrl -> デフォルト水色の順で色を決定
+        // プレースマーク直下Style -> styleUrl対応表 -> styleUrl文字列内の色コード -> デフォルト水色の順で色を決定
         let resolvedColor = null;
         const inlineStyle = pm.getElementsByTagName("Style")[0];
         if (inlineStyle) {
@@ -1460,8 +1508,12 @@
         if (!resolvedColor) {
           const styleUrlEl = pm.getElementsByTagName("styleUrl")[0];
           if (styleUrlEl) {
-            const refId = styleUrlEl.textContent.trim().replace(/^#/, "");
-            resolvedColor = styleMapColors.get(refId) || styleColors.get(refId) || null;
+            const rawRef = styleUrlEl.textContent.trim();
+            const refId = rawRef.replace(/^#/, "");
+            resolvedColor = styleMapColors.get(refId)
+              || styleColors.get(refId)
+              || inferColorFromIconHref(rawRef)
+              || null;
           }
         }
 
@@ -1608,7 +1660,7 @@
 
         if (selectedPointIndex >= 0 && simaPoints[selectedPointIndex]) {
           const pt = simaPoints[selectedPointIndex];
-          const labelText = `No.${pt.id} [${pt.name}]`;
+          const labelText = formatPointLabel(pt);
           targetBanner.style.display = "block";
           targetNameEl.textContent = `${labelText} (補正・任意入力中)`;
           if (!isNaN(tx) && !isNaN(ty)) {
@@ -1739,18 +1791,24 @@
       const cosF = Math.cos(phiF);
       const tanF = Math.tan(phiF);
       const NF = a / Math.sqrt(1 - e2 * sinF * sinF);
+      const MF = a * (1 - e2) / Math.pow(1 - e2 * sinF * sinF, 1.5);
       const etaF2 = ep2 * cosF * cosF;
       const tF2 = tanF * tanF;
+      const tF4 = tF2 * tF2;
 
-      const yOverM0NF = y / (m0 * NF);
-      const yOverM0NF2 = yOverM0NF * yOverM0NF;
+      const D = y / (m0 * NF);
+      const D2 = D * D;
 
-      const lat = phiF - (tanF * yOverM0NF2 / 2) * (
-        1 - ((5 + 3 * tF2 + etaF2 - 9 * etaF2 * tF2) * yOverM0NF2) / 12
+      const lat = phiF - (NF * tanF / MF) * (
+        D2 / 2
+        - (5 + 3 * tF2 + 10 * etaF2 - 4 * etaF2 * etaF2 - 9 * ep2) * D2 * D2 / 24
+        + (61 + 90 * tF2 + 298 * etaF2 + 45 * tF4 - 252 * ep2 - 3 * etaF2 * etaF2) * D2 * D2 * D2 / 720
       );
-      const lon = lon0 + (yOverM0NF / cosF) * (
-        1 - ((1 + 2 * tF2 + etaF2) * yOverM0NF2) / 6
-      );
+      const lon = lon0 + (
+        D
+        - (1 + 2 * tF2 + etaF2) * D * D2 / 6
+        + (5 - 2 * etaF2 + 28 * tF2 - 3 * etaF2 * etaF2 + 8 * ep2 + 24 * tF4) * D * D2 * D2 / 120
+      ) / cosF;
 
       return {
         lat: lat * 180 / Math.PI,
@@ -1758,13 +1816,48 @@
       };
     }
 
-    // 日本測地系 (Tokyo Datum / Bessel 1841) 緯度経度 -> 世界測地系 (JGD / GRS80) 緯度経度変換
-    function tokyoToJgdLatLon(latDeg, lonDeg) {
-      const dLatSec = 0.00010695 * latDeg * latDeg - 0.0046015 * latDeg + 10.69557;
-      const dLonSec = 0.000046643 * latDeg * latDeg - 0.0032851 * latDeg + 10.66861;
+    // 日本測地系 (Tokyo Datum / Bessel 1841) -> 世界測地系 (JGD / GRS80)
+    // 全国平均3パラメータ地心変換（近似変換）
+    function tokyoToJgdLatLon(latDeg, lonDeg, h = 0) {
+      const besselA = 6377397.155;
+      const besselF = 1 / 299.1528128;
+      const besselE2 = 2 * besselF - besselF * besselF;
+
+      const grs80A = 6378137.0;
+      const grs80F = 1 / 298.257222101;
+      const grs80E2 = 2 * grs80F - grs80F * grs80F;
+      const grs80B = grs80A * (1 - grs80F);
+      const grs80Ep2 = (grs80A * grs80A - grs80B * grs80B) / (grs80B * grs80B);
+
+      // 全国平均3パラメータ平行移動量 (m)
+      const dx = -146.414;
+      const dy = 507.337;
+      const dz = 680.507;
+
+      const lat = latDeg * Math.PI / 180;
+      const lon = lonDeg * Math.PI / 180;
+      const sinLat = Math.sin(lat);
+      const cosLat = Math.cos(lat);
+      const N = besselA / Math.sqrt(1 - besselE2 * sinLat * sinLat);
+
+      const X = (N + h) * cosLat * Math.cos(lon) + dx;
+      const Y = (N + h) * cosLat * Math.sin(lon) + dy;
+      const Z = (N * (1 - besselE2) + h) * sinLat + dz;
+
+      // Bowring法でGRS80緯度経度へ逆変換
+      const p = Math.hypot(X, Y);
+      const theta = Math.atan2(Z * grs80A, p * grs80B);
+      const sinT = Math.sin(theta);
+      const cosT = Math.cos(theta);
+      const jLat = Math.atan2(
+        Z + grs80Ep2 * grs80B * sinT * sinT * sinT,
+        p - grs80E2 * grs80A * cosT * cosT * cosT
+      );
+      const jLon = Math.atan2(Y, X);
+
       return {
-        lat: latDeg - dLatSec / 3600,
-        lon: lonDeg - dLonSec / 3600
+        lat: jLat * 180 / Math.PI,
+        lon: jLon * 180 / Math.PI
       };
     }
 
