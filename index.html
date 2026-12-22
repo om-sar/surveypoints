@@ -1,4 +1,2305 @@
-<!DOCTYPE html>
+<!DOCTYPE html>  
+<html lang="ja">  
+<head>  
+ <meta charset="UTF-8">  
+ <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">  
+ <meta name="apple-mobile-web-app-capable" content="yes">  
+ <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">  
+ <meta name="apple-mobile-web-app-title" content="測点ナビ">  
+ <meta name="theme-color" content="#000000">  
+ <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">  
+ <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">  
+ <link rel="manifest" href="./manifest.json">  
+ <title>測点ナビ</title>  
+ <style>  
+ * {  
+ box-sizing: border-box;  
+ margin: 0;  
+ padding: 0;  
+ }  
+ body {  
+ font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;  
+ background-color: #000000;  
+ color: #ffffff;  
+ overflow-x: hidden;  
+ min-height: 100vh;  
+ min-height: 100dvh;  
+ display: flex;  
+ flex-direction: column;  
+ }  
+ /* カメラ背景（ARモード用） */  
+ #camera-bg {  
+ position: fixed;  
+ top: 0;  
+ left: 0;  
+ width: 100%;  
+ height: 100%;  
+ object-fit: cover;  
+ z-index: 0;  
+ display: none;  
+ }  
+ /* 上部HUD：距離・高低差・方位表示 */  
+ .hud-header {  
+ position: relative;  
+ z-index: 10;  
+ background: rgba(0, 0, 0, 0.85);  
+ border-bottom: 2px solid #00e5ff;  
+ padding: 14px 16px;  
+ text-align: center;  
+ transition: border-color 0.2s ease;  
+ }  
+ .hud-header.approaching {  
+ border-bottom-color: #ff9100;  
+ }  
+ .hud-header.arrived {  
+ border-bottom-color: #00e676;  
+ }  
+ .app-title {  
+ font-size: 15px;  
+ color: #00e5ff;  
+ font-weight: bold;  
+ letter-spacing: 0.05em;  
+ margin-bottom: 4px;  
+ }  
+ #distance-display {  
+ font-size: 36px;  
+ font-weight: 800;  
+ color: #ffea00;  
+ line-height: 1.2;  
+ text-shadow: 0 2px 4px rgba(0,0,0,0.9);  
+ transition: color 0.2s ease;  
+ }  
+ #distance-display.approaching {  
+ color: #ff9100;  
+ }  
+ #distance-display.arrived {  
+ color: #00e676;  
+ }  
+ #proximity-badge {  
+ display: none;  
+ margin: 6px auto 0;  
+ padding: 3px 12px;  
+ border-radius: 12px;  
+ font-size: 13px;  
+ font-weight: bold;  
+ width: fit-content;  
+ }  
+ #proximity-badge.approaching {  
+ display: inline-block;  
+ background: rgba(255, 145, 0, 0.25);  
+ color: #ffab40;  
+ border: 1px solid #ff9100;  
+ }  
+ #proximity-badge.arrived {  
+ display: inline-block;  
+ background: rgba(0, 230, 118, 0.25);  
+ color: #69f0ae;  
+ border: 1px solid #00e676;  
+ }  
+ .sub-metrics {  
+ display: flex;  
+ justify-content: center;  
+ gap: 16px;  
+ margin-top: 6px;  
+ font-size: 16px;  
+ font-weight: bold;  
+ }  
+ #elevation-diff {  
+ color: #ffffff;  
+ }  
+ #bearing-diff {  
+ color: #00e5ff;  
+ }  
+ /* AR空間マーカー＆方向コンパス */  
+ .ar-stage {  
+ position: relative;  
+ z-index: 5;  
+ flex: 1;  
+ display: flex;  
+ flex-direction: column;  
+ align-items: center;  
+ justify-content: center;  
+ min-height: 220px;  
+ pointer-events: none;  
+ padding: 10px 16px 170px;  
+ justify-content: flex-start;  
+ overflow: hidden;  
+ }  
+ /* 空間上に浮かぶ目標ポイントマーカー */  
+ #spatial-target-marker {  
+ position: absolute;  
+ top: 18%;  
+ left: 50%;  
+ transform: translate(-50%, -50%);  
+ display: none;  
+ flex-direction: column;  
+ align-items: center;  
+ gap: 4px;  
+ transition: transform 0.12s ease-out, opacity 0.2s ease;  
+ z-index: 6;  
+ }  
+ .spatial-pin-badge {  
+ background: rgba(0, 229, 255, 0.22);  
+ border: 2px solid #00e5ff;  
+ color: #e0f7fa;  
+ padding: 4px 12px;  
+ border-radius: 14px;  
+ font-size: 13px;  
+ font-weight: bold;  
+ white-space: nowrap;  
+ box-shadow: 0 0 14px rgba(0, 229, 255, 0.45);  
+ text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);  
+ }  
+ #spatial-target-marker.approaching .spatial-pin-badge {  
+ background: rgba(255, 145, 0, 0.28);  
+ border-color: #ff9100;  
+ color: #ffe0b2;  
+ box-shadow: 0 0 16px rgba(255, 145, 0, 0.55);  
+ }  
+ #spatial-target-marker.arrived .spatial-pin-badge {  
+ background: rgba(0, 230, 118, 0.3);  
+ border-color: #00e676;  
+ color: #b9f6ca;  
+ box-shadow: 0 0 18px rgba(0, 230, 118, 0.65);  
+ }  
+ .spatial-beacon-ring {  
+ width: 26px;  
+ height: 26px;  
+ border-radius: 50%;  
+ border: 3px solid #00e5ff;  
+ background: rgba(0, 229, 255, 0.25);  
+ display: flex;  
+ align-items: center;  
+ justify-content: center;  
+ box-shadow: 0 0 14px rgba(0, 229, 255, 0.7);  
+ }  
+ .spatial-beacon-core {  
+ width: 8px;  
+ height: 8px;  
+ border-radius: 50%;  
+ background: #ffffff;  
+ }  
+ #spatial-target-marker.approaching .spatial-beacon-ring {  
+ border-color: #ff9100;  
+ background: rgba(255, 145, 0, 0.3);  
+ box-shadow: 0 0 16px rgba(255, 145, 0, 0.8);  
+ }  
+ #spatial-target-marker.arrived .spatial-beacon-ring {  
+ width: 34px;  
+ height: 34px;  
+ border-color: #00e676;  
+ background: rgba(0, 230, 118, 0.35);  
+ box-shadow: 0 0 20px rgba(0, 230, 118, 0.9);  
+ }  
+ .spatial-stem {  
+ width: 2px;  
+ height: 22px;  
+ background: linear-gradient(to bottom, #00e5ff, rgba(0, 229, 255, 0));  
+ }  
+ #spatial-target-marker.approaching .spatial-stem {  
+ background: linear-gradient(to bottom, #ff9100, rgba(255, 145, 0, 0));  
+ }  
+ #spatial-target-marker.arrived .spatial-stem {  
+ background: linear-gradient(to bottom, #00e676, rgba(0, 230, 118, 0));  
+ }  
+  
+ /* 視認性の高い方向コンパス矢印（先端＋軸＋N基準リング） */  
+ #direction-arrow {  
+ position: relative;  
+ width: 124px;  
+ height: 124px;  
+ border-radius: 50%;  
+ background: rgba(10, 14, 20, 0.84);  
+ border: 3px solid rgba(255, 234, 0, 0.75);  
+ display: flex;  
+ align-items: center;  
+ justify-content: center;  
+ transition: transform 0.1s ease-out, border-color 0.2s ease, box-shadow 0.2s ease;  
+ box-shadow: 0 0 22px rgba(0, 0, 0, 0.8), inset 0 0 14px rgba(255, 234, 0, 0.15);  
+ }  
+ .compass-pointer-svg {  
+ width: 96px;  
+ height: 96px;  
+ overflow: visible;  
+ }  
+ .compass-pointer-shaft {  
+ stroke: #ffea00;  
+ stroke-width: 6;  
+ stroke-linecap: round;  
+ }  
+ .compass-pointer-head {  
+ fill: #ffea00;  
+ }  
+ .compass-pointer-tail {  
+ stroke: rgba(255, 255, 255, 0.45);  
+ stroke-width: 4;  
+ stroke-linecap: round;  
+ }  
+ #direction-arrow.approaching {  
+ border-color: #ff9100;  
+ box-shadow: 0 0 24px rgba(255, 145, 0, 0.55);  
+ }  
+ #direction-arrow.approaching .compass-pointer-shaft {  
+ stroke: #ff9100;  
+ }  
+ #direction-arrow.approaching .compass-pointer-head {  
+ fill: #ff9100;  
+ }  
+ #direction-arrow.arrived {  
+ border-color: #00e676;  
+ box-shadow: 0 0 28px rgba(0, 230, 118, 0.7);  
+ }  
+ #direction-arrow.arrived .compass-pointer-svg {  
+ display: none;  
+ }  
+ #direction-arrow.arrived::after {  
+ content: "◎";  
+ font-size: 52px;  
+ font-weight: bold;  
+ color: #00e676;  
+ }  
+ #direction-hint {  
+ margin-top: 8px;  
+ font-size: 13px;  
+ font-weight: bold;  
+ color: #fff59d;  
+ background: rgba(0, 0, 0, 0.72);  
+ padding: 3px 10px;  
+ border-radius: 10px;  
+ border: 1px solid rgba(255, 234, 0, 0.35);  
+ }  
+ #target-hud-label {  
+ margin-top: 6px;  
+ margin-bottom: 10px;  
+ background: rgba(0, 91, 181, 0.92);  
+ padding: 6px 16px;  
+ border-radius: 20px;  
+ font-size: 15px;  
+ font-weight: bold;  
+ display: none;  
+ border: 1px solid #4da3ff;  
+ }  
+ /* パネルを隠した時の下部フローティング操作エリア */  
+ #hidden-panel-controls {  
+ display: none;  
+ position: fixed;  
+ bottom: 16px;  
+ left: 50%;  
+ transform: translateX(-50%);  
+ width: 92%;  
+ max-width: 440px;  
+ z-index: 20;  
+ flex-direction: column;  
+ gap: 8px;  
+ }  
+ .floating-row {  
+ display: grid;  
+ grid-template-columns: 1fr 1fr;  
+ gap: 8px;  
+ }  
+ .floating-btn {  
+ padding: 10px 8px;  
+ border-radius: 10px;  
+ font-size: 15px;  
+ font-weight: bold;  
+ cursor: pointer;  
+ text-align: center;  
+ box-shadow: 0 4px 10px rgba(0, 0, 0, 0.8);  
+ min-height: 40px;  
+ display: flex;  
+ align-items: center;  
+ justify-content: center;  
+ white-space: nowrap;  
+ overflow: hidden;  
+ text-overflow: ellipsis;  
+ }  
+ #reopen-panel-btn {  
+ background: rgba(18, 18, 18, 0.92);  
+ color: #ffffff;  
+ border: 2px solid #00e5ff;  
+ }  
+ #floating-nav-toggle-btn {  
+ background: rgba(255, 23, 68, 0.92);  
+ color: #ffffff;  
+ border: 2px solid #ff8a80;  
+ }  
+ #floating-nav-toggle-btn.stopped {  
+ background: rgba(0, 200, 83, 0.94);  
+ color: #000000;  
+ border: 2px solid #69f0ae;  
+ }  
+ .nav-point-btn {  
+ background: rgba(26, 35, 50, 0.92);  
+ color: #e0f2fe;  
+ border: 1px solid #4a76b8;  
+ font-size: 13px;  
+ padding: 10px 6px;  
+ }  
+ .nav-point-btn:disabled {  
+ background: rgba(18, 18, 18, 0.55);  
+ border: 1px solid #555555;  
+ color: transparent;  
+ cursor: default;  
+ }  
+ .mode-toggle-btn {  
+ background: rgba(0, 131, 143, 0.92);  
+ color: #ffffff;  
+ border: 1px solid #00e5ff;  
+ font-size: 12px;  
+ padding: 9px 6px;  
+ }  
+ .mode-toggle-btn.off {  
+ background: rgba(38, 50, 56, 0.88);  
+ color: #90a4ae;  
+ border: 1px solid #546e7a;  
+ }  
+ /* 操作パネル */  
+ .control-panel {  
+ position: relative;  
+ z-index: 10;  
+ background: #121212;  
+ border-top: 1px solid #333;  
+ padding: 16px;  
+ border-radius: 16px 16px 0 0;  
+ }  
+ .panel-header {  
+ display: flex;  
+ justify-content: space-between;  
+ align-items: center;  
+ margin-bottom: 12px;  
+ }  
+ .panel-header h2 {  
+ font-size: 16px;  
+ color: #ffffff;  
+ }  
+ #toggle-panel-btn {  
+ background: #333;  
+ color: #fff;  
+ border: 1px solid #555;  
+ padding: 8px 14px;  
+ border-radius: 6px;  
+ font-size: 13px;  
+ cursor: pointer;  
+ }  
+ .form-group {  
+ margin-bottom: 12px;  
+ }  
+ label {  
+ display: block;  
+ font-size: 13px;  
+ color: #cccccc;  
+ margin-bottom: 4px;  
+ font-weight: bold;  
+ }  
+ select, input[type="number"], input[type="text"] {  
+ width: 100%;  
+ padding: 10px;  
+ font-size: 16px;  
+ border-radius: 8px;  
+ border: 1px solid #444;  
+ background: #1e1e1e;  
+ color: #ffffff;  
+ }  
+ select:disabled {  
+ opacity: 0.5;  
+ }  
+ /* SIMAボックス */  
+ .sima-box {  
+ background: #1a2332;  
+ border: 1px solid #2b4c7e;  
+ padding: 12px;  
+ border-radius: 10px;  
+ margin-bottom: 14px;  
+ }  
+ .file-upload-btn {  
+ display: block;  
+ width: 100%;  
+ padding: 10px;  
+ background: #2b4c7e;  
+ color: #ffffff;  
+ text-align: center;  
+ border-radius: 8px;  
+ font-size: 15px;  
+ font-weight: bold;  
+ cursor: pointer;  
+ border: 1px solid #4a76b8;  
+ }  
+ .file-upload-btn:active {  
+ background: #1f385e;  
+ }  
+ #sima-file-name {  
+ margin-top: 6px;  
+ font-size: 12px;  
+ color: #9ec5fe;  
+ word-break: break-all;  
+ }  
+ #active-target-banner {  
+ display: none;  
+ margin-top: 8px;  
+ padding: 8px 10px;  
+ background: #005bb5;  
+ color: #ffffff;  
+ border-radius: 6px;  
+ font-size: 14px;  
+ font-weight: bold;  
+ }  
+ .coord-grid {  
+ display: grid;  
+ grid-template-columns: 1fr 1fr;  
+ gap: 10px;  
+ }  
+ .z-option-box {  
+ display: flex;  
+ align-items: center;  
+ gap: 8px;  
+ padding: 10px;  
+ border-radius: 8px;  
+ border: 1px solid #444;  
+ background: #1a2332;  
+ min-height: 42px;  
+ cursor: pointer;  
+ user-select: none;  
+ }  
+ .z-option-box input[type="checkbox"] {  
+ width: 20px;  
+ height: 20px;  
+ accent-color: #00e5ff;  
+ cursor: pointer;  
+ flex-shrink: 0;  
+ }  
+ .input-strikethrough {
+ text-decoration: line-through;
+ text-decoration-color: #ff5252;
+ text-decoration-thickness: 2px;
+ color: #90a4ae !important;
+ }
+ .z-option-label {  
+ font-size: 14px;  
+ font-weight: bold;  
+ color: #e0f2fe;  
+ line-height: 1.25;  
+ margin: 0;  
+ cursor: pointer;  
+ }  
+ .btn-primary {  
+ width: 100%;  
+ padding: 14px;  
+ font-size: 18px;  
+ font-weight: bold;  
+ background: #00c853;  
+ color: #000000;  
+ border: none;  
+ border-radius: 10px;  
+ cursor: pointer;  
+ margin-top: 6px;  
+ }  
+ .btn-primary.active {  
+ background: #ff1744;  
+ color: #ffffff;  
+ }  
+ #parcel-minimap-widget {  
+ display: none; position: fixed; right: 4%; bottom: 184px; width: 224px; max-width: 62vw; z-index: 19;  
+ background: rgba(10, 16, 26, 0.92); border: 1.5px solid #00e5ff; border-radius: 12px;  
+ box-shadow: 0 6px 18px rgba(0, 0, 0, 0.85); overflow: hidden; backdrop-filter: blur(6px);  
+ }  
+ #parcel-minimap-widget.collapsed { width: auto; max-width: 92vw; }  
+ .minimap-header {  
+ display: flex; align-items: center; justify-content: space-between; gap: 6px;  
+ padding: 6px 8px; background: rgba(18, 30, 48, 0.96);  
+ border-bottom: 1px solid rgba(0, 229, 255, 0.3); font-size: 11px; font-weight: bold; color: #e0f2fe;  
+ }  
+ #parcel-minimap-widget.collapsed .minimap-header { border-bottom: none; padding: 6px 10px; }  
+ .minimap-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #7dd3fc; }  
+ .minimap-actions { display: flex; gap: 4px; flex-shrink: 0; }  
+ .minimap-btn {  
+ background: rgba(30, 45, 68, 0.95); color: #e2e8f0; border: 1px solid #475569;  
+ border-radius: 5px; padding: 2px 6px; font-size: 10px; font-weight: bold; cursor: pointer; white-space: nowrap;  
+ }  
+ .minimap-btn.active { background: rgba(0, 229, 255, 0.22); border-color: #00e5ff; color: #a5f3fc; }  
+ .minimap-body { position: relative; padding: 6px; }  
+ #parcel-minimap-widget.collapsed .minimap-body, #parcel-minimap-widget.collapsed .minimap-footer { display: none; }  
+ #parcel-minimap-canvas {  
+ display: block; width: 100%; height: 136px; background: #060b12;  
+ border-radius: 7px; border: 1px solid rgba(148, 163, 184, 0.25); touch-action: manipulation;  
+ }  
+ .minimap-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 8px 6px; font-size: 10px; color: #cbd5e1; }  
+ .minimap-legend { display: flex; align-items: center; gap: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }  
+ .legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 2px; vertical-align: middle; }  
+ .parcel-sub-pill { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.35); }  
+ </style>  
+</head>  
+<body>  
+  
+ <video id="camera-bg" autoplay playsinline muted></video>  
+  
+ <!-- 上部距離・高低差HUD -->  
+ <div class="hud-header" id="hud-header">  
+ <div class="app-title">測点ナビ</div>  
+ <div id="distance-display">測点まで--.--m</div>  
+ <div id="proximity-badge"></div>  
+ <div class="sub-metrics">  
+ <div id="elevation-diff">高低差: --.--m</div>  
+ <div id="bearing-diff">方位角: ---°</div>  
+ </div>  
+ </div>  
+  
+ <!-- AR空間マーカー＆方向インジケーター -->  
+ <div class="ar-stage">  
+ <div id="spatial-target-marker">  
+ <div class="spatial-pin-badge" id="spatial-marker-text">目標点</div>  
+ <div class="spatial-beacon-ring"><div class="spatial-beacon-core"></div></div>  
+ <div class="spatial-stem"></div>  
+ </div>  
+ <div id="target-hud-label">目標：未設定</div>  
+ <div id="direction-arrow">  
+ <svg class="compass-pointer-svg" viewBox="0 0 100 100" aria-hidden="true">  
+ <line class="compass-pointer-tail" x1="50" y1="54" x2="50" y2="84" />  
+ <line class="compass-pointer-shaft" x1="50" y1="62" x2="50" y2="28" />  
+ <polygon class="compass-pointer-head" points="50,8 33,36 67,36" />  
+ </svg>  
+ </div>  
+ <div id="direction-hint">正面（0°）</div>  
+ </div>  
+  
+ <div id="parcel-minimap-widget" class="collapsed">  
+ <div class="minimap-header">  
+ <span class="minimap-title" id="minimap-title">画地結線図</span>  
+ <div class="minimap-actions">  
+ <button type="button" id="minimap-scope-btn" class="minimap-btn active" title="周辺画地⇔全画地">周辺</button>  
+ <button type="button" id="minimap-collapse-btn" class="minimap-btn">開く</button>  
+ </div>  
+ </div>  
+ <div class="minimap-body"><canvas id="parcel-minimap-canvas" width="424" height="272"></canvas></div>  
+ <div class="minimap-footer">  
+ <div class="minimap-legend">  
+ <span><i class="legend-dot" style="background:#00e5ff;"></i>選択画地</span>  
+ <span><i class="legend-dot" style="background:#f59e0b;"></i>隣接</span>  
+ <span><i class="legend-dot" style="background:#ffea00;"></i>目標</span>  
+ </div>  
+ <span id="minimap-status-text">タップで切替</span>  
+ </div>  
+ </div>  
+ <!-- 「パネルを隠す」押下後のフローティングコントロール -->  
+ <div id="hidden-panel-controls">  
+ <div class="floating-row" id="nav-power-controls" style="display: none; grid-template-columns: 1fr 1fr;">  
+ <button type="button" id="toggle-ar-btn" class="floating-btn mode-toggle-btn">ð¯ AR表示: ON</button>  
+ <button type="button" id="toggle-minimap-btn" class="floating-btn mode-toggle-btn">ðº️ ミニマップ: OFF</button>  
+ </div>  
+ <div class="floating-row">  
+ <button type="button" id="reopen-panel-btn" class="floating-btn">座標設定</button>  
+ <button type="button" id="floating-nav-toggle-btn" class="floating-btn stopped">ナビ開始</button>  
+ </div>  
+ <div class="floating-row">  
+ <button type="button" id="prev-point-btn" class="floating-btn nav-point-btn" disabled></button>  
+ <button type="button" id="next-point-btn" class="floating-btn nav-point-btn" disabled></button>  
+ </div>  
+ </div>  
+  
+ <!-- 設定・座標入力パネル -->  
+ <div class="control-panel" id="control-panel">  
+ <div class="panel-header">  
+ <h2>ð 測点検索</h2>  
+ <button type="button" id="toggle-panel-btn">パネルを隠す</button>  
+ </div>  
+  
+ <div id="panel-body">  
+ <!-- 平面直角座標系選択 (デフォルト15系) -->  
+ <div class="form-group">  
+ <label for="coord-system">平面直角座標系 (1-19系)</label>  
+ <select id="coord-system">  
+ <option value="1">第1系 (長崎・鹿児島の一部)</option>  
+ <option value="2">第2系 (福岡・佐賀・熊本・大分・宮崎・鹿児島)</option>  
+ <option value="3">第3系 (山口・島根・広島)</option>  
+ <option value="4">第4系 (香川・愛媛・徳島・高知)</option>  
+ <option value="5">第5系 (兵庫・鳥取・岡山)</option>  
+ <option value="6">第6系 (京都・大阪・福井・滋賀・三重・奈良・和歌山)</option>  
+ <option value="7">第7系 (石川・富山・岐阜・愛知)</option>  
+ <option value="8">第8系 (新潟・長野・山梨・静岡)</option>  
+ <option value="9">第9系 (東京・福島・栃木・茨城・埼玉・千葉・群馬・神奈川)</option>  
+ <option value="10">第10系 (青森・秋田・山形・岩手・宮城)</option>  
+ <option value="11">第11系 (北海道 小樽・函館周辺)</option>  
+ <option value="12">第12系 (北海道 札幌・旭川周辺)</option>  
+ <option value="13">第13系 (北海道 北見・釧路・根室周辺)</option>  
+ <option value="14">第14系 (小笠原諸島)</option>  
+ <option value="15" selected>第15系 (沖縄本島・周辺離島)</option>  
+ <option value="16">第16系 (宮古島・石垣島・先島諸島)</option>  
+ <option value="17">第17系 (大東諸島)</option>  
+ <option value="18">第18系 (沖ノ鳥島)</option>  
+ <option value="19">第19系 (南鳥島)</option>  
+ </select>  
+ </div>  
+  
+ <!-- SIMAファイルアップロード＆測点選択 -->  
+ <div class="sima-box">  
+ <div class="form-group" style="margin-bottom: 8px;">  
+ <label>ð 座標・マイマップ読込 (.sim / .kml / .kmz)</label>  
+ <label for="sima-file-input" class="file-upload-btn">ファイルを選択 (.sim / .kml / .kmz)</label>  
+ <input type="file" id="sima-file-input" style="display: none;">  
+ <div id="sima-file-name">未選択</div>  
+ </div>  
+ <div class="form-group" style="margin-bottom: 0;">  
+ <label for="sima-point-select">ð 測点リスト選択 (<span id="sima-point-count">0点</span>)</label>  
+ <select id="sima-point-select" disabled>  
+ <option value="">-- SIMA / KML / KMZ を読み込んでください --</option>  
+ </select>  
+ </div>  
+ <div id="active-target-banner">  
+ ターゲット: <span id="active-target-name">-</span>  
+ <span id="active-target-parcel-info" class="parcel-sub-pill" style="display:none;"></span>  
+ </div>  
+ </div>  
+  
+ <!-- X / Y 座標入力 -->  
+ <div class="coord-grid">  
+ <div class="form-group">  
+ <label for="input-x">X座標 (北正 m)</label>  
+ <input type="text" inputmode="decimal" id="input-x" placeholder="例: 26486.288">  
+ </div>  
+ <div class="form-group">  
+ <label for="input-y">Y座標 (東正 m)</label>  
+ <input type="text" inputmode="decimal" id="input-y" placeholder="例: 25757.508">  
+ </div>  
+ </div>  
+  
+ <!-- 標高 Z 入力 & 日本測地系変換オプション -->  
+ <div class="coord-grid">  
+ <div class="form-group">  
+ <label for="input-z">標高 Z (m) ※任意</label>  
+ <input type="text" inputmode="decimal" id="input-z" placeholder="例: 89.083">  
+ </div>  
+ <div class="form-group">  
+ <label style="visibility: hidden;">オプション</label>  
+ <label class="z-option-box" for="tokyo-datum-checkbox">  
+ <input type="checkbox" id="tokyo-datum-checkbox">  
+ <span class="z-option-label">日本測地系変換</span>  
+ </label>  
+ </div>  
+ </div>  
+  
+ <!-- 世界測地系変換後の座標案内ボックス -->  
+ <div id="jgd-converted-box" style="display: none; background: #132a22; border: 1px solid #00e676; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px;">  
+ <div style="font-size: 12px; font-weight: bold; color: #69f0ae; margin-bottom: 4px;">  
+ 世界測地系 (JGD) 変換後座標  
+ </div>  
+ <div id="jgd-converted-coords" style="font-size: 14px; font-weight: bold; color: #ffffff; line-height: 1.45;">  
+ X: --- m / Y: --- m  
+ </div>  
+ </div>  
+  
+ <button type="button" id="start-nav-btn" class="btn-primary">ナビゲーション開始</button>  
+ </div>  
+  
+ </div>  
+  
+ <script>  
+ // 近接・到達しきい値 (m)  
+ const APPROACH_DISTANCE_M = 5.0;  
+ const ARRIVAL_DISTANCE_M = 3.0;  
+  
+ // 平面直角座標系 原点緯度経度（1系〜19系）  
+ const JGD_ORIGINS = {  
+ 1: [33.0, 129.5],  
+ 2: [33.0, 131.0],  
+ 3: [36.0, 132.16666666666666],  
+ 4: [33.0, 133.5],  
+ 5: [36.0, 134.33333333333334],  
+ 6: [36.0, 136.0],  
+ 7: [36.0, 137.16666666666666],  
+ 8: [36.0, 138.5],  
+ 9: [36.0, 139.83333333333334],  
+ 10: [40.0, 140.83333333333334],  
+ 11: [44.0, 140.25],  
+ 12: [44.0, 142.25],  
+ 13: [44.0, 144.25],  
+ 14: [26.0, 142.0],  
+ 15: [26.0, 127.5],  
+ 16: [26.0, 124.0],  
+ 17: [26.0, 131.0],  
+ 18: [20.0, 136.0],  
+ 19: [26.0, 154.0]  
+ };  
+  
+ // 状態変数  
+ let simaPoints = [];  
+ let selectedPointIndex = -1;  
+ let isNavigating = false;  
+ let isArEnabled = true;  
+ let watchId = null;  
+ let wakeLock = null;  
+ let currentLat = null;  
+ let currentLon = null;  
+ let currentAlt = null;  
+ let currentAccuracy = null;  
+ let deviceHeading = 0;  
+ let proximityState = "normal"; // "normal" | "approaching" | "arrived"  
+ let simaParcels = []; let parcelAdjacency = new Map(); let minimapScope = "neighbors"; let minimapHeadingUp = false; let minimapCollapsed = true; let minimapHitPoints = [];  
+  
+ // DOM要素  
+ const fileInput = document.getElementById("sima-file-input");  
+ const fileNameEl = document.getElementById("sima-file-name");  
+ const pointSelect = document.getElementById("sima-point-select");  
+ const pointCountEl = document.getElementById("sima-point-count");  
+ const targetBanner = document.getElementById("active-target-banner");  
+ const targetNameEl = document.getElementById("active-target-name");  
+ const targetHudLabel = document.getElementById("target-hud-label");  
+  
+ const coordSystemSelect = document.getElementById("coord-system");  
+ const inputX = document.getElementById("input-x");  
+ const inputY = document.getElementById("input-y");  
+ const inputZ = document.getElementById("input-z");  
+ const tokyoDatumCheckbox = document.getElementById("tokyo-datum-checkbox");  
+ const jgdConvertedBox = document.getElementById("jgd-converted-box");  
+ const jgdConvertedCoords = document.getElementById("jgd-converted-coords");  
+  
+ const hudHeader = document.getElementById("hud-header");  
+ const distDisplay = document.getElementById("distance-display");  
+ const proximityBadge = document.getElementById("proximity-badge");  
+ const elevDisplay = document.getElementById("elevation-diff");  
+ const bearingDisplay = document.getElementById("bearing-diff");  
+ const arrowEl = document.getElementById("direction-arrow");  
+ const directionHintEl = document.getElementById("direction-hint");  
+ const spatialMarkerEl = document.getElementById("spatial-target-marker");  
+ const spatialMarkerTextEl = document.getElementById("spatial-marker-text");  
+ const startNavBtn = document.getElementById("start-nav-btn");  
+ const togglePanelBtn = document.getElementById("toggle-panel-btn");  
+  
+ const hiddenPanelControls = document.getElementById("hidden-panel-controls");  
+ const navPowerControls = document.getElementById("nav-power-controls");  
+ const toggleArBtn = document.getElementById("toggle-ar-btn");  
+ const toggleMinimapBtn = document.getElementById("toggle-minimap-btn");  
+ const reopenPanelBtn = document.getElementById("reopen-panel-btn");  
+ const floatingNavToggleBtn = document.getElementById("floating-nav-toggle-btn");  
+ const prevPointBtn = document.getElementById("prev-point-btn");  
+ const nextPointBtn = document.getElementById("next-point-btn");  
+  
+ const controlPanel = document.getElementById("control-panel");  
+ const cameraBg = document.getElementById("camera-bg");  
+ const targetParcelInfoEl = document.getElementById("active-target-parcel-info");  
+ const minimapWidget = document.getElementById("parcel-minimap-widget");  
+ const minimapTitleEl = document.getElementById("minimap-title");  
+ const minimapScopeBtn = document.getElementById("minimap-scope-btn");  
+ const minimapCollapseBtn = document.getElementById("minimap-collapse-btn");  
+ const minimapCanvas = document.getElementById("parcel-minimap-canvas");  
+ const minimapStatusText = document.getElementById("minimap-status-text");  
+  
+ // AR表示トグルボタンの表示同期（ナビ中のみ表示／OFF時はカメラも連動停止）  
+ function syncPowerSaveButtons() {  
+ if (isNavigating) {  
+ navPowerControls.style.display = "grid";  
+ } else {  
+ navPowerControls.style.display = "none";  
+ }  
+  
+ if (isArEnabled) {  
+ toggleArBtn.textContent = "ð¯ AR表示: ON";  
+ toggleArBtn.classList.remove("off");  
+ } else {  
+ toggleArBtn.textContent = "ð¯ AR表示: OFF";  
+ toggleArBtn.classList.add("off");  
+ }  
+ }  
+  
+ // フローティング側の「ナビ開始 / ナビ停止」ボタン表示同期  
+ function syncFloatingNavButton() {  
+ if (isNavigating) {  
+ floatingNavToggleBtn.textContent = "ナビ停止";  
+ floatingNavToggleBtn.classList.remove("stopped");  
+ } else {  
+ floatingNavToggleBtn.textContent = "ナビ開始";  
+ floatingNavToggleBtn.classList.add("stopped");  
+ }  
+ syncPowerSaveButtons();  
+ }  
+  
+ // 近接状態（5m接近・3m到達）のUI反映と通知  
+ function updateProximityUI(distance) {  
+ let nextState = "normal";  
+ if (distance <= ARRIVAL_DISTANCE_M) {  
+ nextState = "arrived";  
+ } else if (distance <= APPROACH_DISTANCE_M) {  
+ nextState = "approaching";  
+ }  
+  
+ if (nextState !== proximityState) {  
+ if (nextState === "approaching" && typeof navigator.vibrate === "function") {  
+ navigator.vibrate(120);  
+ } else if (nextState === "arrived" && typeof navigator.vibrate === "function") {  
+ navigator.vibrate([180, 80, 180]);  
+ }  
+ proximityState = nextState;  
+ }  
+  
+ hudHeader.classList.remove("approaching", "arrived");  
+ distDisplay.classList.remove("approaching", "arrived");  
+ arrowEl.classList.remove("approaching", "arrived");  
+ proximityBadge.className = "";  
+  
+ spatialMarkerEl.classList.remove("approaching", "arrived");  
+  
+ if (nextState === "arrived") {  
+ hudHeader.classList.add("arrived");  
+ distDisplay.classList.add("arrived");  
+ arrowEl.classList.add("arrived");  
+ spatialMarkerEl.classList.add("arrived");  
+ proximityBadge.textContent = \`到達エリア内（${ARRIVAL_DISTANCE_M}m以内）\`;  
+ proximityBadge.classList.add("arrived");  
+ } else if (nextState === "approaching") {  
+ hudHeader.classList.add("approaching");  
+ distDisplay.classList.add("approaching");  
+ arrowEl.classList.add("approaching");  
+ spatialMarkerEl.classList.add("approaching");  
+ proximityBadge.textContent = \`接近中（${APPROACH_DISTANCE_M}m以内）\`;  
+ proximityBadge.classList.add("approaching");  
+ } else {  
+ proximityBadge.textContent = "";  
+ }  
+ }  
+  
+ function resetProximityUI() {  
+ proximityState = "normal";  
+ hudHeader.classList.remove("approaching", "arrived");  
+ distDisplay.classList.remove("approaching", "arrived");  
+ arrowEl.classList.remove("approaching", "arrived");  
+ arrowEl.style.transform = "rotate(0deg)";  
+ directionHintEl.textContent = "正面（0°）";  
+ spatialMarkerEl.style.display = "none";  
+ spatialMarkerEl.classList.remove("approaching", "arrived");  
+ spatialMarkerEl.style.transform = "translate(-50%, -50%)";  
+ proximityBadge.className = "";  
+ proximityBadge.textContent = "";  
+ }  
+  
+ function formatRelativeTurnText(signedAngleDeg) {  
+ const absDeg = Math.abs(signedAngleDeg);  
+ const rounded = Math.round(absDeg);  
+ if (absDeg <= 12) return \`正面（${rounded}°）\`;  
+ if (absDeg >= 168) return \`後方（${rounded}°）\`;  
+ if (signedAngleDeg > 0) {  
+ if (absDeg <= 45) return \`右前方 ${rounded}°\`;  
+ if (absDeg <= 135) return \`右方向 ${rounded}°\`;  
+ return \`右後方 ${rounded}°\`;  
+ } else {  
+ if (absDeg <= 45) return \`左前方 ${rounded}°\`;  
+ if (absDeg <= 135) return \`左方向 ${rounded}°\`;  
+ return \`左後方 ${rounded}°\`;  
+ }  
+ }  
+  
+ function updateSpatialTargetMarker(distance, signedAngleDeg, dz) {  
+ if (!isNavigating || !isArEnabled || isNaN(distance)) {  
+ spatialMarkerEl.style.display = "none";  
+ return;  
+ }  
+  
+ const pt = (selectedPointIndex >= 0 && simaPoints[selectedPointIndex]) ? simaPoints[selectedPointIndex] : null;  
+ const pointLabel = pt ? \`${pt.id}:${pt.name}\` : "目標点";  
+ const elevPart = (dz !== null && !isNaN(dz)) ? \` / ${dz >= 0 ? "+" : ""}${dz.toFixed(1)}m\` : "";  
+ spatialMarkerTextEl.textContent = \`${pointLabel} (${distance.toFixed(1)}m${elevPart})\`;  
+ spatialMarkerEl.style.display = "flex";  
+  
+ const clampedOffsetPx = Math.max(-130, Math.min(130, (signedAngleDeg / 90) * 115));  
+ const scale = Math.max(0.72, Math.min(1.22, 1.18 - Math.min(distance, 100) * 0.004));  
+ const elevOffsetPx = (dz !== null && !isNaN(dz)) ? Math.max(-28, Math.min(28, -dz * 2.5)) : 0;  
+ const opacity = Math.abs(signedAngleDeg) > 135 ? 0.55 : 0.96;  
+  
+ spatialMarkerEl.style.opacity = String(opacity);  
+ spatialMarkerEl.style.transform = \`translate(calc(-50% + ${clampedOffsetPx.toFixed(1)}px), calc(-50% + ${elevOffsetPx.toFixed(1)}px)) scale(${scale.toFixed(2)})\`;  
+ }  
+  
+ // パネル表示・非表示切り替え関数  
+ function setPanelVisibility(visible) {  
+ if (visible) {  
+ controlPanel.style.display = "block";  
+ hiddenPanelControls.style.display = "none";  
+ syncMinimapVisibility();  
+ } else {  
+ controlPanel.style.display = "none";  
+ hiddenPanelControls.style.display = "flex";  
+ syncFloatingNavButton();  
+ updateAdjacentPointButtons();  
+ syncMinimapVisibility();  
+ }  
+ }  
+  
+ togglePanelBtn.addEventListener("click", () => {  
+ setPanelVisibility(false);  
+ });  
+  
+ reopenPanelBtn.addEventListener("click", () => {  
+ setPanelVisibility(true);  
+ });  
+  
+ // 全角数字・全角マイナス・空白を半角数値に変換するヘルパー  
+ function parseCleanNumber(val) {  
+ if (val === null || val === undefined) return NaN;  
+ const normalized = String(val)  
+ .trim()  
+ .replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))  
+ .replace(/[－ー−]/g, "-")  
+ .replace(/[．。]/g, ".");  
+ if (normalized === "") return NaN;  
+ return parseFloat(normalized);  
+ }  
+  
+ // 前後の座標ボタン表示の更新  
+ function getPrimaryParcelName(pt) {  
+ return (pt && Array.isArray(pt.parcelNames) && pt.parcelNames.length) ? pt.parcelNames[0] : "";  
+ }  
+ function isSameParcel(ptA, ptB) {  
+ if (!ptA || !ptB) return false;  
+ const a = ptA.parcelIds || [], b = ptB.parcelIds || [];  
+ return a.length > 0 && b.length > 0 && a.some(id => b.includes(id));  
+ }  
+ function formatPointLabel(pt) {  
+ if (!pt) return "";  
+ if (pt.sourceType === "kml") return \`${pt.color ? "● " : ""}${pt.name}\`;  
+ const pNames = (pt.parcelNames && pt.parcelNames.length) ? pt.parcelNames.join("/") : "";  
+ return \`${pNames ? \`[${pNames}] \` : ""}No.${pt.id} [${pt.name}]\`;  
+ }  
+ function updateAdjacentPointButtons() {  
+ syncFloatingNavButton();  
+ const curPt = (selectedPointIndex >= 0 && simaPoints[selectedPointIndex]) ? simaPoints[selectedPointIndex] : null;  
+ if (selectedPointIndex > 0 && simaPoints[selectedPointIndex - 1]) {  
+ const prevPt = simaPoints[selectedPointIndex - 1];  
+ const prevParcel = getPrimaryParcelName(prevPt);  
+ const tag = (curPt && prevParcel && !isSameParcel(curPt, prevPt)) ? \`[${prevParcel}] \` : "";  
+ prevPointBtn.textContent = \`前：${tag}${prevPt.id}(${prevPt.name})\`;  
+ prevPointBtn.disabled = false;  
+ } else { prevPointBtn.textContent = ""; prevPointBtn.disabled = true; }  
+ if (selectedPointIndex >= 0 && selectedPointIndex < simaPoints.length - 1 && simaPoints[selectedPointIndex + 1]) {  
+ const nextPt = simaPoints[selectedPointIndex + 1];  
+ const nextParcel = getPrimaryParcelName(nextPt);  
+ const tag = (curPt && nextParcel && !isSameParcel(curPt, nextPt)) ? \`[${nextParcel}] \` : "";  
+ nextPointBtn.textContent = \`次：${tag}${nextPt.id}(${nextPt.name})\`;  
+ nextPointBtn.disabled = false;  
+ } else { nextPointBtn.textContent = ""; nextPointBtn.disabled = true; }  
+ }  
+  
+ // 目標ポイントの色スタイルをARマーカー・バナー・HUDに適用  
+ function applyPointColorStyle(pt) {  
+ const hexColor = (pt && /^#[0-9a-fA-F]{6}$/.test(pt.color)) ? pt.color : null;  
+ const pinBadge = spatialMarkerEl.querySelector(".spatial-pin-badge");  
+ const beaconRing = spatialMarkerEl.querySelector(".spatial-beacon-ring");  
+ const stemEl = spatialMarkerEl.querySelector(".spatial-stem");  
+  
+ if (!hexColor) {  
+ if (pinBadge) {  
+ pinBadge.style.background = "";  
+ pinBadge.style.borderColor = "";  
+ pinBadge.style.color = "";  
+ pinBadge.style.boxShadow = "";  
+ }  
+ if (beaconRing) {  
+ beaconRing.style.borderColor = "";  
+ beaconRing.style.background = "";  
+ beaconRing.style.boxShadow = "";  
+ }  
+ if (stemEl) {  
+ stemEl.style.background = "";  
+ }  
+ targetBanner.style.background = "#005bb5";  
+ targetBanner.style.color = "#ffffff";  
+ targetHudLabel.style.background = "rgba(0, 91, 181, 0.92)";  
+ targetHudLabel.style.borderColor = "#4da3ff";  
+ targetHudLabel.style.color = "#ffffff";  
+ return;  
+ }  
+  
+ const r = parseInt(hexColor.slice(1, 3), 16);  
+ const g = parseInt(hexColor.slice(3, 5), 16);  
+ const b = parseInt(hexColor.slice(5, 7), 16);  
+ const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;  
+ const readableText = luminance > 0.62 ? "#000000" : "#ffffff";  
+  
+ if (pinBadge) {  
+ pinBadge.style.background = \`rgba(${r}, ${g}, ${b}, 0.28)\`;  
+ pinBadge.style.borderColor = hexColor;  
+ pinBadge.style.color = "#ffffff";  
+ pinBadge.style.boxShadow = \`0 0 15px rgba(${r}, ${g}, ${b}, 0.65)\`;  
+ }  
+ if (beaconRing) {  
+ beaconRing.style.borderColor = hexColor;  
+ beaconRing.style.background = \`rgba(${r}, ${g}, ${b}, 0.32)\`;  
+ beaconRing.style.boxShadow = \`0 0 16px rgba(${r}, ${g}, ${b}, 0.85)\`;  
+ }  
+ if (stemEl) {  
+ stemEl.style.background = \`linear-gradient(to bottom, ${hexColor}, rgba(${r}, ${g}, ${b}, 0))\`;  
+ }  
+  
+ targetBanner.style.background = \`rgba(${r}, ${g}, ${b}, 0.9)\`;  
+ targetBanner.style.color = readableText;  
+ targetHudLabel.style.background = \`rgba(${r}, ${g}, ${b}, 0.92)\`;  
+ targetHudLabel.style.borderColor = hexColor;  
+ targetHudLabel.style.color = readableText;  
+ }  
+  
+ // 指定インデックスの測点を選択状態にする共通処理  
+ function selectSimaPointByIndex(idx) {  
+ if (idx < 0 || idx >= simaPoints.length) {  
+ selectedPointIndex = -1;  
+ pointSelect.value = "";  
+ targetBanner.style.display = "none";  
+ targetHudLabel.style.display = "none";  
+ applyPointColorStyle(null);  
+ updateAdjacentPointButtons();  
+ return;  
+ }  
+  
+ selectedPointIndex = idx;  
+ pointSelect.value = String(idx);  
+ const pt = simaPoints[idx];  
+  
+ if (pt.sourceType === "kml" && tokyoDatumCheckbox) {  
+ tokyoDatumCheckbox.checked = false;  
+ }  
+  
+ inputX.value = pt.x;  
+ inputY.value = pt.y;  
+ inputZ.value = pt.z !== null ? pt.z : "";  
+  
+ const colorDot = pt.color ? \`● \` : "";  
+ const labelText = pt.sourceType === "kml"  
+ ? \`${colorDot}${pt.name}\`  
+ : \`No.${pt.id} [${pt.name}]\`;  
+  
+ targetBanner.style.display = "block";  
+ targetNameEl.textContent = labelText;  
+ if (pt.parcelNames && pt.parcelNames.length) {  
+ const adjNames = getAdjacentParcelNamesForPoint(pt);  
+ targetParcelInfoEl.style.display = "inline-block";  
+ targetParcelInfoEl.textContent = adjNames.length ? \`隣接: ${adjNames.join(", ")}\` : \`画地: ${pt.parcelNames.join("/")}\`;  
+ } else {  
+ targetParcelInfoEl.style.display = "none";  
+ targetParcelInfoEl.textContent = "";  
+ }  
+ targetHudLabel.style.display = "inline-block";  
+ targetHudLabel.textContent = \`目標：${labelText}\`;  
+  
+ applyPointColorStyle(pt);  
+ updateAdjacentPointButtons();  
+ updateJgdConversionGuide();  
+  
+ if (isNavigating) {  
+ updateNavigationMetrics();  
+ }  
+ }  
+  
+ prevPointBtn.addEventListener("click", () => {  
+ if (selectedPointIndex > 0) {  
+ selectSimaPointByIndex(selectedPointIndex - 1);  
+ }  
+ });  
+  
+ nextPointBtn.addEventListener("click", () => {  
+ if (selectedPointIndex >= 0 && selectedPointIndex < simaPoints.length - 1) {  
+ selectSimaPointByIndex(selectedPointIndex + 1);  
+ }  
+ });  
+  
+ function getColorSwatchEmoji(hexColor) {  
+ if (!/^#[0-9a-fA-F]{6}$/.test(hexColor || "")) return "ð";  
+ const r = parseInt(hexColor.slice(1, 3), 16);  
+ const g = parseInt(hexColor.slice(3, 5), 16);  
+ const b = parseInt(hexColor.slice(5, 7), 16);  
+ const maxC = Math.max(r, g, b);  
+ const minC = Math.min(r, g, b);  
+ if (maxC - minC < 35) {  
+ return maxC > 170 ? "⚪" : "⚫";  
+ }  
+ const palette = [  
+ { emoji: "ð´", rgb: [239, 68, 68] },  
+ { emoji: "ð ", rgb: [249, 115, 22] },  
+ { emoji: "ð¡", rgb: [234, 179, 8] },  
+ { emoji: "ð¢", rgb: [34, 197, 94] },  
+ { emoji: "ðµ", rgb: [59, 130, 246] },  
+ { emoji: "ð£", rgb: [168, 85, 247] },  
+ { emoji: "ð©·", rgb: [236, 72, 153] },  
+ { emoji: "ð¤", rgb: [146, 64, 14] }  
+ ];  
+ let best = palette[4];  
+ let bestDist = Infinity;  
+ for (const item of palette) {  
+ const d = (r - item.rgb[0]) ** 2 + (g - item.rgb[1]) ** 2 + (b - item.rgb[2]) ** 2;  
+ if (d < bestDist) {  
+ bestDist = d;  
+ best = item;  
+ }  
+ }  
+ return best.emoji;  
+ }  
+  
+ function normalizeKmlColor(rawColor) {  
+ if (!rawColor) return null;  
+ const s = String(rawColor).trim().toLowerCase().replace(/^#/, "");  
+ if (/^[0-9a-f]{8}$/.test(s)) {  
+ const rr = s.slice(6, 8);  
+ const gg = s.slice(4, 6);  
+ const bb = s.slice(2, 4);  
+ return \`#${rr}${gg}${bb}\`;  
+ }  
+ if (/^[0-9a-f]{6}$/.test(s)) {  
+ return \`#${s}\`;  
+ }  
+ const namedColors = {  
+ red: "#ef4444",  
+ orange: "#f97316",  
+ yellow: "#eab308",  
+ green: "#22c55e",  
+ blue: "#3b82f6",  
+ purple: "#a855f7",  
+ pink: "#ec4899",  
+ brown: "#92400e",  
+ white: "#f8fafc",  
+ black: "#334155"  
+ };  
+ return namedColors[s] || null;  
+ }  
+  
+ function extractHexColorFromText(rawText) {  
+ if (!rawText) return null;  
+ const str = String(rawText);  
+ const hexMatches = str.matchAll(/(?:^|[^0-9a-fA-F])#?([0-9a-fA-F]{6})(?=$|[^0-9a-fA-F])/g);  
+ for (const m of hexMatches) {  
+ const cand = \`#${m[1].toUpperCase()}\`;  
+ if (cand !== "FFFFFF" && cand !== "000000") {  
+ return \`#${m[1].toLowerCase()}\`;  
+ }  
+ }  
+ return null;  
+ }  
+  
+ function inferColorFromIconHref(hrefOrStyle) {  
+ if (!hrefOrStyle) return null;  
+ const str = String(hrefOrStyle);  
+ const lower = str.toLowerCase();  
+  
+ const colorParam = lower.match(/(?:color|iconcolor)=([0-9a-f]{6}|[0-9a-f]{8})/);  
+ if (colorParam) {  
+ return normalizeKmlColor(colorParam[1]);  
+ }  
+  
+ const directHex = extractHexColorFromText(str);  
+ if (directHex) {  
+ return directHex;  
+ }  
+  
+ const mapRules = [  
+ { keys: ["red", "1467", "1528", "1577", "赤"], hex: "#ef4444" },  
+ { keys: ["orange", "amber", "橙", "オレンジ"], hex: "#f97316" },  
+ { keys: ["yellow", "gold", "黄"], hex: "#eab308" },  
+ { keys: ["green", "lime", "緑"], hex: "#22c55e" },  
+ { keys: ["blue", "cyan", "sky", "青", "水色"], hex: "#00e5ff" },  
+ { keys: ["purple", "violet", "紫"], hex: "#a855f7" },  
+ { keys: ["pink", "magenta", "桃", "ピンク"], hex: "#ec4899" },  
+ { keys: ["brown", "茶"], hex: "#92400e" }  
+ ];  
+ for (const rule of mapRules) {  
+ if (rule.keys.some(k => lower.includes(k))) {  
+ return rule.hex;  
+ }  
+ }  
+ return null;  
+ }  
+  
+ function extractKmlFromKmzBuffer(arrayBuffer) {  
+ const bytes = new Uint8Array(arrayBuffer);  
+ const view = new DataView(arrayBuffer);  
+ const decoder = new TextDecoder("utf-8");  
+  
+ function readEntryAt(offset) {  
+ if (offset + 30 > bytes.length) return null;  
+ const sig = view.getUint32(offset, true);  
+ if (sig !== 0x04034b50) return null;  
+  
+ const flags = view.getUint16(offset + 6, true);  
+ const compressionMethod = view.getUint16(offset + 8, true);  
+ let compressedSize = view.getUint32(offset + 18, true);  
+ const fileNameLen = view.getUint16(offset + 26, true);  
+ const extraLen = view.getUint16(offset + 28, true);  
+  
+ const nameStart = offset + 30;  
+ const nameEnd = nameStart + fileNameLen;  
+ if (nameEnd > bytes.length) return null;  
+ const entryName = decoder.decode(bytes.subarray(nameStart, nameEnd));  
+  
+ const dataStart = nameEnd + extraLen;  
+ if (dataStart > bytes.length) return null;  
+  
+ if (compressionMethod === 8 && (compressedSize === 0 || (flags & 0x0008))) {  
+ const rawStream = bytes.subarray(dataStart);  
+ const inflated = inflateRawDeflateStream(rawStream, decoder);  
+ const nextOffset = dataStart + inflated.consumedBytes;  
+ return {  
+ entryName,  
+ compressionMethod,  
+ text: inflated.text,  
+ nextOffset  
+ };  
+ }  
+  
+ const dataEnd = Math.min(bytes.length, dataStart + compressedSize);  
+ const compData = bytes.subarray(dataStart, dataEnd);  
+ let text = null;  
+ if (compressionMethod === 0) {  
+ text = decoder.decode(compData);  
+ } else if (compressionMethod === 8) {  
+ text = inflateRawDeflateStream(compData, decoder).text;  
+ }  
+ return {  
+ entryName,  
+ compressionMethod,  
+ text,  
+ nextOffset: dataEnd  
+ };  
+ }  
+  
+ let eocdPos = -1;  
+ const minEocdPos = Math.max(0, bytes.length - 65557);  
+ for (let i = bytes.length - 22; i >= minEocdPos; i--) {  
+ if (view.getUint32(i, true) === 0x06054b50) {  
+ eocdPos = i;  
+ break;  
+ }  
+ }  
+  
+ if (eocdPos !== -1) {  
+ const cdEntries = view.getUint16(eocdPos + 10, true);  
+ let cdOffset = view.getUint32(eocdPos + 16, true);  
+ for (let idx = 0; idx < cdEntries && cdOffset + 46 <= bytes.length; idx++) {  
+ if (view.getUint32(cdOffset, true) !== 0x02014b50) break;  
+ const compMethod = view.getUint16(cdOffset + 10, true);  
+ const compSize = view.getUint32(cdOffset + 20, true);  
+ const nameLen = view.getUint16(cdOffset + 28, true);  
+ const extraLen = view.getUint16(cdOffset + 30, true);  
+ const commentLen = view.getUint16(cdOffset + 32, true);  
+ const localHeaderOffset = view.getUint32(cdOffset + 42, true);  
+  
+ const cNameStart = cdOffset + 46;  
+ const cNameEnd = cNameStart + nameLen;  
+ if (cNameEnd <= bytes.length) {  
+ const cName = decoder.decode(bytes.subarray(cNameStart, cNameEnd));  
+ if (/\\.kml$/i.test(cName) && localHeaderOffset + 30 <= bytes.length) {  
+ const lNameLen = view.getUint16(localHeaderOffset + 26, true);  
+ const lExtraLen = view.getUint16(localHeaderOffset + 28, true);  
+ const lDataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;  
+ const lDataEnd = Math.min(bytes.length, lDataStart + compSize);  
+ const compData = bytes.subarray(lDataStart, lDataEnd);  
+ if (compMethod === 0) {  
+ return decoder.decode(compData);  
+ }  
+ if (compMethod === 8) {  
+ return inflateRawDeflateStream(compData, decoder).text;  
+ }  
+ }  
+ }  
+ cdOffset = cNameEnd + extraLen + commentLen;  
+ }  
+ }  
+  
+ let offset = 0;  
+ let fallbackKml = null;  
+ while (offset < bytes.length) {  
+ const entry = readEntryAt(offset);  
+ if (!entry) {  
+ offset++;  
+ continue;  
+ }  
+ if (/\\.kml$/i.test(entry.entryName) && entry.text) {  
+ if (/doc\\.kml$/i.test(entry.entryName)) {  
+ return entry.text;  
+ }  
+ if (!fallbackKml) {  
+ fallbackKml = entry.text;  
+ }  
+ }  
+ offset = Math.max(offset + 4, entry.nextOffset);  
+ }  
+  
+ if (fallbackKml) return fallbackKml;  
+ throw new Error("KMZ内に有効なKMLファイルが見つかりませんでした。");  
+ }  
+  
+ function inflateRawDeflateStream(data, decoder) {  
+ let bitPos = 0;  
+ const totalBits = data.length * 8;  
+  
+ function readBits(n) {  
+ if (bitPos + n > totalBits) {  
+ throw new Error("DEFLATEデータ終端に達しました。");  
+ }  
+ let val = 0;  
+ for (let i = 0; i < n; i++) {  
+ const byteIdx = (bitPos + i) >>> 3;  
+ const bitIdx = (bitPos + i) & 7;  
+ if ((data[byteIdx] >>> bitIdx) & 1) {  
+ val |= (1 << i);  
+ }  
+ }  
+ bitPos += n;  
+ return val;  
+ }  
+  
+ function buildHuffmanTable(lengths, maxSym) {  
+ const maxLen = Math.max(1, ...lengths);  
+ const count = new Int32Array(maxLen + 1);  
+ for (let i = 0; i < lengths.length; i++) {  
+ if (lengths[i] > 0) count[lengths[i]]++;  
+ }  
+ const nextCode = new Int32Array(maxLen + 1);  
+ let code = 0;  
+ for (let bits = 1; bits <= maxLen; bits++) {  
+ code = (code + count[bits - 1]) << 1;  
+ nextCode[bits] = code;  
+ }  
+ const table = new Map();  
+ for (let sym = 0; sym < lengths.length && sym < maxSym; sym++) {  
+ const len = lengths[sym];  
+ if (len > 0) {  
+ let rev = 0;  
+ const c = nextCode[len]++;  
+ for (let b = 0; b < len; b++) {  
+ rev = (rev << 1) | ((c >>> b) & 1);  
+ }  
+ table.set((len << 16) | rev, sym);  
+ }  
+ }  
+ return { table, maxLen };  
+ }  
+  
+ function decodeSymbol(huff) {  
+ let code = 0;  
+ for (let len = 1; len <= huff.maxLen; len++) {  
+ code |= (readBits(1) << (len - 1));  
+ const sym = huff.table.get((len << 16) | code);  
+ if (sym !== undefined) return sym;  
+ }  
+ throw new Error("ハフマン符号の復号に失敗しました。");  
+ }  
+  
+ const lenBase = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];  
+ const lenExtra = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];  
+ const distBase = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];  
+ const distExtra = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];  
+ const clOrder = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];  
+  
+ const fixedLitLen = new Array(288);  
+ for (let i = 0; i <= 143; i++) fixedLitLen[i] = 8;  
+ for (let i = 144; i <= 255; i++) fixedLitLen[i] = 9;  
+ for (let i = 256; i <= 279; i++) fixedLitLen[i] = 7;  
+ for (let i = 280; i <= 287; i++) fixedLitLen[i] = 8;  
+ const fixedLitTable = buildHuffmanTable(fixedLitLen, 288);  
+  
+ const fixedDistLen = new Array(32).fill(5);  
+ const fixedDistTable = buildHuffmanTable(fixedDistLen, 32);  
+  
+ const out = [];  
+ let bFinal = 0;  
+  
+ while (!bFinal) {  
+ bFinal = readBits(1);  
+ const bType = readBits(2);  
+ if (bType === 0) {  
+ bitPos = (bitPos + 7) & \~7;  
+ const byteOffset = bitPos >>> 3;  
+ if (byteOffset + 4 > data.length) {  
+ throw new Error("DEFLATEデータ終端に達しました。");  
+ }  
+ const len = data[byteOffset] | (data[byteOffset + 1] << 8);  
+ bitPos += 32;  
+ for (let i = 0; i < len; i++) {  
+ out.push(data[(bitPos >>> 3) + i]);  
+ }  
+ bitPos += len * 8;  
+ } else if (bType === 1 || bType === 2) {  
+ let litTable = fixedLitTable;  
+ let distTable = fixedDistTable;  
+ if (bType === 2) {  
+ const hLit = readBits(5) + 257;  
+ const hDist = readBits(5) + 1;  
+ const hClen = readBits(4) + 4;  
+ const clLengths = new Array(19).fill(0);  
+ for (let i = 0; i < hClen; i++) {  
+ clLengths[clOrder[i]] = readBits(3);  
+ }  
+ const clTable = buildHuffmanTable(clLengths, 19);  
+ const codeLengths = [];  
+ while (codeLengths.length < hLit + hDist) {  
+ const sym = decodeSymbol(clTable);  
+ if (sym <= 15) {  
+ codeLengths.push(sym);  
+ } else if (sym === 16) {  
+ const rep = readBits(2) + 3;  
+ const prev = codeLengths[codeLengths.length - 1] || 0;  
+ for (let r = 0; r < rep; r++) codeLengths.push(prev);  
+ } else if (sym === 17) {  
+ const rep = readBits(3) + 3;  
+ for (let r = 0; r < rep; r++) codeLengths.push(0);  
+ } else if (sym === 18) {  
+ const rep = readBits(7) + 11;  
+ for (let r = 0; r < rep; r++) codeLengths.push(0);  
+ }  
+ }  
+ litTable = buildHuffmanTable(codeLengths.slice(0, hLit), hLit);  
+ distTable = buildHuffmanTable(codeLengths.slice(hLit, hLit + hDist), hDist);  
+ }  
+  
+ while (true) {  
+ const sym = decodeSymbol(litTable);  
+ if (sym < 256) {  
+ out.push(sym);  
+ } else if (sym === 256) {  
+ break;  
+ } else {  
+ const lenIdx = sym - 257;  
+ const length = lenBase[lenIdx] + (lenExtra[lenIdx] ? readBits(lenExtra[lenIdx]) : 0);  
+ const distSym = decodeSymbol(distTable);  
+ const distance = distBase[distSym] + (distExtra[distSym] ? readBits(distExtra[distSym]) : 0);  
+ const startIdx = out.length - distance;  
+ for (let k = 0; k < length; k++) {  
+ out.push(out[startIdx + k]);  
+ }  
+ }  
+ }  
+ } else {  
+ throw new Error("未対応のDEFLATEブロック種別です。");  
+ }  
+ }  
+  
+ const consumedBytes = Math.ceil(bitPos / 8);  
+ return {  
+ text: decoder.decode(new Uint8Array(out)),  
+ consumedBytes  
+ };  
+ }  
+  
+ function parseKmlText(kmlText, sysNum) {  
+ const parser = new DOMParser();  
+ const xmlDoc = parser.parseFromString(kmlText, "application/xml");  
+ if (xmlDoc.getElementsByTagName("parsererror").length > 0) {  
+ throw new Error("KML XMLの解析に失敗しました。");  
+ }  
+  
+ const styleMapColors = new Map();  
+ const styleColors = new Map();  
+  
+ const styles = Array.from(xmlDoc.getElementsByTagName("Style"));  
+ for (const st of styles) {  
+ const id = st.getAttribute("id");  
+ if (!id) continue;  
+ const iconStyle = st.getElementsByTagName("IconStyle")[0];  
+ const labelStyle = st.getElementsByTagName("LabelStyle")[0];  
+ const colorEl = (iconStyle && iconStyle.getElementsByTagName("color")[0])  
+ || (labelStyle && labelStyle.getElementsByTagName("color")[0]);  
+ const hrefEl = iconStyle && iconStyle.getElementsByTagName("href")[0];  
+ const resolved = normalizeKmlColor(colorEl && colorEl.textContent)  
+ || inferColorFromIconHref(hrefEl && hrefEl.textContent);  
+ if (resolved) {  
+ styleColors.set(id, resolved);  
+ }  
+ }  
+  
+ const styleMaps = Array.from(xmlDoc.getElementsByTagName("StyleMap"));  
+ for (const sm of styleMaps) {  
+ const id = sm.getAttribute("id");  
+ if (!id) continue;  
+ const pairs = Array.from(sm.getElementsByTagName("Pair"));  
+ for (const pair of pairs) {  
+ const keyEl = pair.getElementsByTagName("key")[0];  
+ const urlEl = pair.getElementsByTagName("styleUrl")[0];  
+ if (keyEl && urlEl && keyEl.textContent.trim() === "normal") {  
+ const targetId = urlEl.textContent.trim().replace(/^#/, "");  
+ if (styleColors.has(targetId)) {  
+ styleMapColors.set(id, styleColors.get(targetId));  
+ }  
+ }  
+ }  
+ }  
+  
+ const placemarks = Array.from(xmlDoc.getElementsByTagName("Placemark"));  
+ const results = [];  
+ let ptIndex = 1;  
+  
+ for (const pm of placemarks) {  
+ const pointEl = pm.getElementsByTagName("Point")[0];  
+ if (!pointEl) continue;  
+ const coordsEl = pointEl.getElementsByTagName("coordinates")[0];  
+ if (!coordsEl) continue;  
+  
+ const parts = coordsEl.textContent.trim().split(/[\\s,]+/).filter(Boolean);  
+ if (parts.length < 2) continue;  
+  
+ const lon = parseFloat(parts[0]);  
+ const lat = parseFloat(parts[1]);  
+ const alt = (parts.length >= 3 && !isNaN(parseFloat(parts[2]))) ? parseFloat(parts[2]) : null;  
+ if (isNaN(lat) || isNaN(lon)) continue;  
+  
+ const nameEl = pm.getElementsByTagName("name")[0];  
+ const pmName = (nameEl && nameEl.textContent.trim()) ? nameEl.textContent.trim() : \`地点${ptIndex}\`;  
+  
+ let resolvedColor = null;  
+ const inlineStyle = pm.getElementsByTagName("Style")[0];  
+ if (inlineStyle) {  
+ const iColor = inlineStyle.getElementsByTagName("color")[0];  
+ const iHref = inlineStyle.getElementsByTagName("href")[0];  
+ resolvedColor = normalizeKmlColor(iColor && iColor.textContent)  
+ || inferColorFromIconHref(iHref && iHref.textContent);  
+ }  
+ if (!resolvedColor) {  
+ const styleUrlEl = pm.getElementsByTagName("styleUrl")[0];  
+ if (styleUrlEl) {  
+ const rawRef = styleUrlEl.textContent.trim();  
+ const refId = rawRef.replace(/^#/, "");  
+ resolvedColor = styleMapColors.get(refId)  
+ || styleColors.get(refId)  
+ || inferColorFromIconHref(rawRef)  
+ || null;  
+ }  
+ }  
+  
+ let planeXY = latLonToPlaneXY(lat, lon, sysNum);  
+ const fullText = pm.textContent || "";  
+ const extXMatch = fullText.match(/[ＸX]座標値[：:]\\s*([-+0-9.]+)/);  
+ const extYMatch = fullText.match(/[ＹY]座標値[：:]\\s*([-+0-9.]+)/);  
+ if (extXMatch && extYMatch) {  
+ const ex = parseFloat(extXMatch[1]);  
+ const ey = parseFloat(extYMatch[1]);  
+ if (!isNaN(ex) && !isNaN(ey)) {  
+ planeXY = { x: ex, y: ey };  
+ }  
+ }  
+ results.push({  
+ id: \`K${ptIndex}\`,  
+ name: pmName,  
+ x: Number(planeXY.x.toFixed(3)),  
+ y: Number(planeXY.y.toFixed(3)),  
+ z: alt !== null ? Number(alt.toFixed(3)) : null,  
+ color: resolvedColor || "#00e5ff",  
+ sourceType: "kml"  
+ });  
+ ptIndex++;  
+ }  
+  
+ return results;  
+ }  
+  
+ // 1. SIMA / KML / KMZ ファイル読込処理  
+ fileInput.addEventListener("change", (event) => {  
+ const file = event.target.files[0];  
+ if (!file) return;  
+  
+ fileNameEl.textContent = \`読込ファイル: ${file.name}\`;  
+ const lowerName = file.name.toLowerCase();  
+ const sysNum = parseInt(coordSystemSelect.value, 10) || 15;  
+  
+ const reader = new FileReader();  
+ reader.onload = (e) => {  
+ const buffer = e.target.result;  
+ try {  
+ if (lowerName.endsWith(".kmz")) {  
+ const kmlText = extractKmlFromKmzBuffer(buffer);  
+ simaPoints = parseKmlText(kmlText, sysNum);  
+ } else if (lowerName.endsWith(".kml")) {  
+ const kmlText = new TextDecoder("utf-8").decode(buffer);  
+ simaPoints = parseKmlText(kmlText, sysNum);  
+ } else {  
+ let text = "";  
+ try {  
+ text = new TextDecoder("shift-jis", { fatal: true }).decode(buffer);  
+ } catch (err) {  
+ text = new TextDecoder("utf-8").decode(buffer);  
+ }  
+ const parsedSima = parseSimaFull(text);  
+ simaPoints = parsedSima.points;  
+ simaParcels = parsedSima.parcels;  
+ parcelAdjacency = parsedSima.adjacency;  
+ }  
+ if (lowerName.endsWith(".kmz") || lowerName.endsWith(".kml")) { simaParcels = []; parcelAdjacency = new Map(); }  
+ selectedPointIndex = -1;  
+ populatePointList(simaPoints);  
+ updateAdjacentPointButtons();  
+ syncMinimapVisibility();  
+ } catch (err) {  
+ alert(\`ファイル読込エラー: ${err.message || err}\`);  
+ simaPoints = [];  
+ selectedPointIndex = -1;  
+ populatePointList(simaPoints);  
+ updateAdjacentPointButtons();  
+ }  
+ };  
+ reader.readAsArrayBuffer(file);  
+ fileInput.value = "";  
+ });  
+  
+ function parseSimaFull(text) {  
+ const cleanedText = String(text || "").replace(/^\\uFEFF/, "");  
+ const lines = cleanedText.split(/\\r\\n|\\r|\\n/);  
+ const points = [], pointIndexById = new Map(), parcels = [];  
+ let currentParcel = null;  
+ const cleanCol = (v) => String(v || "").trim().replace(/^["']|["']$/g, "").trim();  
+ for (const line of lines) {  
+ const trimmed = line.trim();  
+ if (!trimmed) continue;  
+ const cols = trimmed.split(",").map(cleanCol);  
+ const rec = cols[0].toUpperCase();  
+ if (rec === "A01" && cols.length >= 5) {  
+ const id = cols[1], name = cols[2];  
+ const x = parseCleanNumber(cols[3]), y = parseCleanNumber(cols[4]);  
+ const zStr = cols[5] || "";  
+ const zParsed = zStr !== "" ? parseCleanNumber(zStr) : null;  
+ const z = (zParsed !== null && !isNaN(zParsed)) ? zParsed : null;  
+ if (!isNaN(x) && !isNaN(y)) {  
+ const pt = { id, name, x, y, z, parcelIds: [], parcelNames: [], sourceType: "sima" };  
+ const idx = points.length;  
+ points.push(pt);  
+ if (!pointIndexById.has(id)) pointIndexById.set(id, idx);  
+ }  
+ } else if (rec === "D00") {  
+ currentParcel = { id: cols[1] || "", name: (cols[2] || cols[1] || "") || \`画地${parcels.length + 1}\`, pointIds: [], pointIndices: [] };  
+ } else if (rec === "B01" && currentParcel && cols.length >= 2) {  
+ const pid = cols[1];  
+ if (pid) currentParcel.pointIds.push(pid);  
+ } else if (rec === "D99" && currentParcel) {  
+ const seen = new Set();  
+ for (const pid of currentParcel.pointIds) {  
+ const idx = pointIndexById.get(pid);  
+ if (idx !== undefined && !seen.has(idx)) {  
+ seen.add(idx);  
+ currentParcel.pointIndices.push(idx);  
+ const pt = points[idx];  
+ const pKey = \`${currentParcel.id}::${currentParcel.name}\`;  
+ if (!pt.parcelIds.includes(pKey)) { pt.parcelIds.push(pKey); pt.parcelNames.push(currentParcel.name); }  
+ }  
+ }  
+ parcels.push(currentParcel);  
+ currentParcel = null;  
+ }  
+ }  
+ const adj = new Map();  
+ for (let i = 0; i < parcels.length; i++) adj.set(i, new Set());  
+ for (let i = 0; i < parcels.length; i++) {  
+ const setA = new Set(parcels[i].pointIds);  
+ for (let j = i + 1; j < parcels.length; j++) {  
+ if (parcels[j].pointIds.some(pid => setA.has(pid))) { adj.get(i).add(j); adj.get(j).add(i); }  
+ }  
+ }  
+ return { points, parcels, adjacency: adj };  
+ }  
+ function parseSimaText(text) { return parseSimaFull(text).points; }  
+ function getActiveParcelIndicesForPoint(pt) {  
+ if (!pt || !pt.parcelIds || !pt.parcelIds.length) return [];  
+ const keys = new Set(pt.parcelIds), result = [];  
+ simaParcels.forEach((p, idx) => { if (keys.has(\`${p.id}::${p.name}\`)) result.push(idx); });  
+ return result;  
+ }  
+ function getAdjacentParcelNamesForPoint(pt) {  
+ const activeIndices = getActiveParcelIndicesForPoint(pt);  
+ if (!activeIndices.length) return [];  
+ const activeSet = new Set(activeIndices), names = [];  
+ for (const pIdx of activeIndices) {  
+ const neighbors = parcelAdjacency.get(pIdx);  
+ if (!neighbors) continue;  
+ for (const nIdx of neighbors) {  
+ if (!activeSet.has(nIdx) && simaParcels[nIdx]) {  
+ const nm = simaParcels[nIdx].name;  
+ if (!names.includes(nm)) names.push(nm);  
+ }  
+ }  
+ }  
+ return names;  
+ }  
+ function syncMinimapToggleButton() {  
+ if (!toggleMinimapBtn) return;  
+ const isOpen = !minimapCollapsed;  
+ toggleMinimapBtn.textContent = isOpen ? "ðº️ ミニマップ: ON" : "ðº️ ミニマップ: OFF";  
+ toggleMinimapBtn.classList.toggle("off", !isOpen);  
+ }  
+ function syncMinimapVisibility() {  
+ const isPanelHidden = controlPanel.style.display === "none";  
+ const hasParcels = simaParcels.length > 0 || simaPoints.length > 1;  
+ syncMinimapToggleButton();  
+ if (isPanelHidden && hasParcels && !minimapCollapsed) {  
+ minimapWidget.style.display = "block";  
+ minimapWidget.classList.remove("collapsed");  
+ minimapCollapseBtn.textContent = "畳む";  
+ drawParcelMinimap();  
+ } else { minimapWidget.style.display = "none"; }  
+ }  
+ function drawParcelMinimap() {  
+ if (!minimapCanvas || minimapCollapsed) return;  
+ const ctx = minimapCanvas.getContext("2d"), w = minimapCanvas.width, h = minimapCanvas.height;  
+ ctx.clearRect(0, 0, w, h);  
+ const curPt = (selectedPointIndex >= 0 && simaPoints[selectedPointIndex]) ? simaPoints[selectedPointIndex] : null;  
+ const activeParcelSet = new Set(getActiveParcelIndicesForPoint(curPt));  
+ const adjParcelSet = new Set();  
+ for (const pIdx of activeParcelSet) {  
+ const neighbors = parcelAdjacency.get(pIdx);  
+ if (neighbors) neighbors.forEach(n => { if (!activeParcelSet.has(n)) adjParcelSet.add(n); });  
+ }  
+ let visibleParcelIndices = [];  
+ if (simaParcels.length > 0) {  
+ if (minimapScope === "all" || activeParcelSet.size === 0) {  
+ visibleParcelIndices = simaParcels.map((_, i) => i);  
+ minimapTitleEl.textContent = \`全画地 (${simaParcels.length})\`;  
+ } else {  
+ visibleParcelIndices = Array.from(new Set([...activeParcelSet, ...adjParcelSet]));  
+ minimapTitleEl.textContent = \`画地 ${simaParcels[Array.from(activeParcelSet)[0]].name} +隣接${adjParcelSet.size}\`;  
+ }  
+ } else { minimapTitleEl.textContent = \`測点図 (${simaPoints.length}点)\`; }  
+ const coords = [];  
+ if (visibleParcelIndices.length > 0) {  
+ for (const pIdx of visibleParcelIndices) for (const ptIdx of simaParcels[pIdx].pointIndices) { const pt = simaPoints[ptIdx]; if (pt) coords.push({ x: pt.x, y: pt.y }); }  
+ } else { simaPoints.forEach(pt => coords.push({ x: pt.x, y: pt.y })); }  
+ if (currentLat !== null && currentLon !== null) {  
+ const sysNum = parseInt(coordSystemSelect.value, 10) || 15;  
+ const cxy = latLonToPlaneXY(currentLat, currentLon, sysNum);  
+ coords.push({ x: cxy.x, y: cxy.y });  
+ }  
+ if (!coords.length) return;  
+ let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;  
+ for (const c of coords) { if (c.x < minX) minX = c.x; if (c.x > maxX) maxX = c.x; if (c.y < minY) minY = c.y; if (c.y > maxY) maxY = c.y; }  
+ const spanX = Math.max(maxX - minX, 5), spanY = Math.max(maxY - minY, 5), pad = 28;  
+ const scale = Math.min((w - pad * 2) / spanY, (h - pad * 2) / spanX);  
+ const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;  
+ const rotRad = 0;  
+ const toScreen = (x, y) => {  
+ let dx = (y - cy) * scale, dy = -(x - cx) * scale;  
+ if (rotRad !== 0) { const cosR = Math.cos(rotRad), sinR = Math.sin(rotRad); [dx, dy] = [dx * cosR - dy * sinR, dx * sinR + dy * cosR]; }  
+ return [w / 2 + dx, h / 2 + dy];  
+ };  
+ const drawOrder = visibleParcelIndices.slice().sort((a, b) => (activeParcelSet.has(a) ? 2 : adjParcelSet.has(a) ? 1 : 0) - (activeParcelSet.has(b) ? 2 : adjParcelSet.has(b) ? 1 : 0));  
+ for (const pIdx of drawOrder) {  
+ const parcel = simaParcels[pIdx], pts = parcel.pointIndices.map(i => simaPoints[i]).filter(Boolean);  
+ if (pts.length < 2) continue;  
+ const isActive = activeParcelSet.has(pIdx), isAdj = adjParcelSet.has(pIdx);  
+ ctx.beginPath();  
+ pts.forEach((pt, k) => { const [sx, sy] = toScreen(pt.x, pt.y); if (k === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); });  
+ ctx.closePath();  
+ ctx.fillStyle = isActive ? "rgba(0, 229, 255, 0.16)" : isAdj ? "rgba(245, 158, 11, 0.10)" : "rgba(148, 163, 184, 0.06)";  
+ ctx.strokeStyle = isActive ? "#00e5ff" : isAdj ? "rgba(245, 158, 11, 0.75)" : "rgba(148, 163, 184, 0.35)";  
+ ctx.lineWidth = isActive ? 3 : isAdj ? 1.6 : 1.2;  
+ ctx.fill(); ctx.stroke();  
+ const [lx, ly] = toScreen(pts.reduce((s, p) => s + p.x, 0) / pts.length, pts.reduce((s, p) => s + p.y, 0) / pts.length);  
+ ctx.font = isActive ? "bold 18px sans-serif" : "15px sans-serif";  
+ ctx.fillStyle = isActive ? "#e0f2fe" : isAdj ? "#fde68a" : "#94a3b8";  
+ ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(parcel.name, lx, ly);  
+ }  
+ minimapHitPoints = [];  
+ const plotted = new Set();  
+ for (const pIdx of visibleParcelIndices) for (const ptIdx of simaParcels[pIdx].pointIndices) plotted.add(ptIdx);  
+ if (!plotted.size) simaPoints.forEach((_, idx) => plotted.add(idx));  
+ plotted.forEach((ptIdx) => {  
+ const pt = simaPoints[ptIdx]; if (!pt) return;  
+ const [sx, sy] = toScreen(pt.x, pt.y);  
+ minimapHitPoints.push({ index: ptIdx, sx, sy });  
+ const isTarget = ptIdx === selectedPointIndex;  
+ ctx.beginPath(); ctx.arc(sx, sy, isTarget ? 7 : 3.8, 0, Math.PI * 2);  
+ ctx.fillStyle = isTarget ? "#ffea00" : "#e2e8f0"; ctx.fill();  
+ if (isTarget) { ctx.strokeStyle = "#000000"; ctx.lineWidth = 2; ctx.stroke(); }  
+ });  
+ if (currentLat !== null && currentLon !== null) {  
+ const sysNum = parseInt(coordSystemSelect.value, 10) || 15;  
+ const cxy = latLonToPlaneXY(currentLat, currentLon, sysNum);  
+ const [gx, gy] = toScreen(cxy.x, cxy.y);  
+ const headingRad = (deviceHeading - 90) * Math.PI / 180;  
+ ctx.beginPath(); ctx.moveTo(gx, gy); ctx.arc(gx, gy, 24, headingRad - 0.35, headingRad + 0.35); ctx.closePath();  
+ ctx.fillStyle = "rgba(0, 230, 118, 0.25)"; ctx.fill();  
+ ctx.beginPath(); ctx.arc(gx, gy, 5.5, 0, Math.PI * 2); ctx.fillStyle = "#00e676"; ctx.fill();  
+ }  
+ minimapStatusText.textContent = (curPt && curPt.parcelNames && curPt.parcelNames.length) ? \`${curPt.parcelNames[0]} / ${curPt.id}\` : "タップで切替";  
+ }  
+ minimapScopeBtn.addEventListener("click", () => {  
+ minimapScope = minimapScope === "neighbors" ? "all" : "neighbors";  
+ minimapScopeBtn.textContent = minimapScope === "neighbors" ? "周辺" : "全画地";  
+ minimapScopeBtn.classList.toggle("active", minimapScope === "neighbors");  
+ drawParcelMinimap();  
+ });  
+ minimapCollapseBtn.addEventListener("click", () => { minimapCollapsed = !minimapCollapsed; syncMinimapVisibility(); });  
+ if (toggleMinimapBtn) {  
+ toggleMinimapBtn.addEventListener("click", () => {  
+ minimapCollapsed = !minimapCollapsed;  
+ syncMinimapVisibility();  
+ });  
+ }  
+ minimapCanvas.addEventListener("click", (e) => {  
+ const rect = minimapCanvas.getBoundingClientRect();  
+ const px = (e.clientX - rect.left) * (minimapCanvas.width / rect.width);  
+ const py = (e.clientY - rect.top) * (minimapCanvas.height / rect.height);  
+ let bestIdx = -1, bestDist = 26;  
+ for (const hp of minimapHitPoints) { const d = Math.hypot(hp.sx - px, hp.sy - py); if (d < bestDist) { bestDist = d; bestIdx = hp.index; } }  
+ if (bestIdx >= 0) selectSimaPointByIndex(bestIdx);  
+ });  
+  
+ // ドロップダウン生成  
+ function populatePointList(points) {  
+ pointSelect.innerHTML = "";  
+ pointCountEl.textContent = \`${points.length}点\`;  
+  
+ if (points.length === 0) {  
+ pointSelect.disabled = true;  
+ const opt = document.createElement("option");  
+ opt.value = "";  
+ opt.textContent = "-- 有効なA01データが見つかりません --";  
+ pointSelect.appendChild(opt);  
+ return;  
+ }  
+  
+ pointSelect.disabled = false;  
+ pointSelect.removeAttribute("disabled");  
+ const defaultOpt = document.createElement("option");  
+ defaultOpt.value = "";  
+ defaultOpt.textContent = "-- 測点を選択してください --";  
+ pointSelect.appendChild(defaultOpt);  
+  
+ points.forEach((pt, idx) => {  
+ const opt = document.createElement("option");  
+ opt.value = idx;  
+ const zInfo = pt.z !== null ? \` (Z:${pt.z.toFixed(2)}m)\` : "";  
+ const parcelPrefix = (pt.parcelNames && pt.parcelNames.length) ? \`[${pt.parcelNames.join("/")}] \` : "";  
+ const prefix = pt.sourceType === "kml"  
+ ? \`${getColorSwatchEmoji(pt.color)} ${pt.name}\`  
+ : \`${parcelPrefix}${pt.id} : ${pt.name}\`;  
+ opt.textContent = \`${prefix}${zInfo}\`;  
+ pointSelect.appendChild(opt);  
+ });  
+ }  
+  
+ // 2. ドロップダウンから測点選択時  
+ pointSelect.addEventListener("change", (e) => {  
+ const val = e.target.value;  
+ if (val === "") {  
+ selectSimaPointByIndex(-1);  
+ return;  
+ }  
+ selectSimaPointByIndex(parseInt(val, 10));  
+ });  
+  
+ [inputX, inputY, inputZ].forEach(el => {  
+ el.addEventListener("input", () => {  
+ const tx = parseCleanNumber(inputX.value);  
+ const ty = parseCleanNumber(inputY.value);  
+  
+ if (selectedPointIndex >= 0 && simaPoints[selectedPointIndex]) {  
+ const pt = simaPoints[selectedPointIndex];  
+ const labelText = \`No.${pt.id} [${pt.name}]\`;  
+ targetBanner.style.display = "block";  
+ targetNameEl.textContent = \`${labelText} (補正・任意入力中)\`;  
+ if (!isNaN(tx) && !isNaN(ty)) {  
+ targetHudLabel.style.display = "inline-block";  
+ targetHudLabel.textContent = \`目標：${labelText}\`;  
+ } else {  
+ targetHudLabel.style.display = "none";  
+ }  
+ } else {  
+ pointSelect.value = "";  
+ targetBanner.style.display = "none";  
+ if (!isNaN(tx) && !isNaN(ty)) {  
+ targetHudLabel.style.display = "inline-block";  
+ targetHudLabel.textContent = "目標：任意";  
+ } else {  
+ targetHudLabel.style.display = "none";  
+ }  
+ }  
+  
+ updateAdjacentPointButtons();  
+ updateJgdConversionGuide();  
+ if (isNavigating) updateNavigationMetrics();  
+ });  
+ });  
+  
+ coordSystemSelect.addEventListener("change", () => {  
+ updateJgdConversionGuide();  
+ if (isNavigating) updateNavigationMetrics();  
+ });  
+  
+ tokyoDatumCheckbox.addEventListener("change", () => {  
+ updateJgdConversionGuide();  
+ if (isNavigating) updateNavigationMetrics();  
+ });  
+  
+ function latLonToPlaneXY(latDeg, lonDeg, sysNum) {  
+ const origin = JGD_ORIGINS[sysNum] || JGD_ORIGINS[15];  
+ const lat0 = origin[0] * Math.PI / 180;  
+ const lon0 = origin[1] * Math.PI / 180;  
+ const lat = latDeg * Math.PI / 180;  
+ const lon = lonDeg * Math.PI / 180;  
+  
+ const a = 6378137.0;  
+ const f = 1 / 298.257222101;  
+ const e2 = 2 * f - f * f;  
+ const ep2 = e2 / (1 - e2);  
+ const m0 = 0.9999;  
+  
+ const dLon = lon - lon0;  
+ const sinLat = Math.sin(lat);  
+ const cosLat = Math.cos(lat);  
+ const tanLat = Math.tan(lat);  
+  
+ const N = a / Math.sqrt(1 - e2 * sinLat * sinLat);  
+ const eta2 = ep2 * cosLat * cosLat;  
+  
+ const n = f / (2 - f);  
+ const A0 = 1 + (n * n) / 4 + (n * n * n * n) / 64;  
+ const A2 = (3 / 2) * (n - (n * n * n) / 8);  
+ const A4 = (15 / 16) * (n * n - (n * n * n * n) / 4);  
+ const A6 = (35 / 48) * (n * n * n);  
+  
+ const calcS = (phi) => {  
+ return (a / (1 + n)) * (  
+ A0 * phi -  
+ A2 * Math.sin(2 * phi) +  
+ A4 * Math.sin(4 * phi) -  
+ A6 * Math.sin(6 * phi)  
+ );  
+ };  
+  
+ const dS = calcS(lat) - calcS(lat0);  
+ const t2 = tanLat * tanLat;  
+ const cos2 = cosLat * cosLat;  
+ const dLon2 = dLon * dLon;  
+  
+ const x = m0 * (  
+ dS +  
+ (N / 2) * sinLat * cosLat * dLon2 +  
+ (N / 24) * sinLat * cosLat * cos2 * (5 - t2 + 9 * eta2 + 4 * eta2 * eta2) * dLon2 * dLon2  
+ );  
+  
+ const y = m0 * (  
+ N * cosLat * dLon +  
+ (N / 6) * cosLat * cos2 * (1 - t2 + eta2) * dLon * dLon2 +  
+ (N / 120) * cosLat * cos2 * cos2 * (5 - 18 * t2 + t2 * t2) * dLon * dLon2 * dLon2  
+ );  
+  
+ return { x, y };  
+ }  
+  
+ function planeXYToLatLon(x, y, sysNum, a = 6378137.0, f = 1 / 298.257222101) {  
+ const origin = JGD_ORIGINS[sysNum] || JGD_ORIGINS[15];  
+ const lat0 = origin[0] * Math.PI / 180;  
+ const lon0 = origin[1] * Math.PI / 180;  
+  
+ const e2 = 2 * f - f * f;  
+ const ep2 = e2 / (1 - e2);  
+ const m0 = 0.9999;  
+  
+ const n = f / (2 - f);  
+ const A0 = 1 + (n * n) / 4 + (n * n * n * n) / 64;  
+ const A2 = (3 / 2) * (n - (n * n * n) / 8);  
+ const A4 = (15 / 16) * (n * n - (n * n * n * n) / 4);  
+ const A6 = (35 / 48) * (n * n * n);  
+  
+ const calcS = (phi) => (a / (1 + n)) * (  
+ A0 * phi -  
+ A2 * Math.sin(2 * phi) +  
+ A4 * Math.sin(4 * phi) -  
+ A6 * Math.sin(6 * phi)  
+ );  
+  
+ const s0 = calcS(lat0);  
+ const sTarget = s0 + x / m0;  
+  
+ let phiF = lat0 + (x / m0) / (a * (1 - e2));  
+ for (let i = 0; i < 8; i++) {  
+ const sCur = calcS(phiF);  
+ const mCur = a * (1 - e2) / Math.pow(1 - e2 * Math.sin(phiF) * Math.sin(phiF), 1.5);  
+ phiF = phiF + (sTarget - sCur) / mCur;  
+ }  
+  
+ const sinF = Math.sin(phiF);  
+ const cosF = Math.cos(phiF);  
+ const tanF = Math.tan(phiF);  
+ const NF = a / Math.sqrt(1 - e2 * sinF * sinF);  
+ const etaF2 = ep2 * cosF * cosF;  
+ const tF2 = tanF * tanF;  
+  
+ const yOverM0NF = y / (m0 * NF);  
+ const yOverM0NF2 = yOverM0NF * yOverM0NF;  
+  
+ const lat = phiF - (tanF * yOverM0NF2 / 2) * (  
+ 1 - ((5 + 3 * tF2 + etaF2 - 9 * etaF2 * tF2) * yOverM0NF2) / 12  
+ );  
+ const lon = lon0 + (yOverM0NF / cosF) * (  
+ 1 - ((1 + 2 * tF2 + etaF2) * yOverM0NF2) / 6  
+ );  
+  
+ return {  
+ lat: lat * 180 / Math.PI,  
+ lon: lon * 180 / Math.PI  
+ };  
+ }  
+  
+ function tokyoToJgdLatLon(latDeg, lonDeg) {  
+ const dLatSec = 0.00010695 * latDeg * latDeg - 0.0046015 * latDeg + 10.69557;  
+ const dLonSec = 0.000046643 * latDeg * latDeg - 0.0032851 * latDeg + 10.66861;  
+ return {  
+ lat: latDeg - dLatSec / 3600,  
+ lon: lonDeg - dLonSec / 3600  
+ };  
+ }  
+  
+ function convertInputToJgdPlaneXY(rawX, rawY, sysNum, isTokyoInput) {  
+ if (isNaN(rawX) || isNaN(rawY)) return null;  
+ if (!isTokyoInput) {  
+ return { x: rawX, y: rawY, isConverted: false };  
+ }  
+ const besselA = 6377397.155;  
+ const besselF = 1 / 299.1528128;  
+ const tokyoLL = planeXYToLatLon(rawX, rawY, sysNum, besselA, besselF);  
+ const jgdLL = tokyoToJgdLatLon(tokyoLL.lat, tokyoLL.lon);  
+ const jgdXY = latLonToPlaneXY(jgdLL.lat, jgdLL.lon, sysNum);  
+ return { x: jgdXY.x, y: jgdXY.y, isConverted: true };  
+ }  
+  
+ function updateJgdConversionGuide() {  
+ const rawX = parseCleanNumber(inputX.value);  
+ const rawY = parseCleanNumber(inputY.value);  
+ const useTokyoInput = Boolean(tokyoDatumCheckbox && tokyoDatumCheckbox.checked);  
+  
+ inputX.classList.toggle("input-strikethrough", useTokyoInput);
+ inputY.classList.toggle("input-strikethrough", useTokyoInput);
+
+ if (!useTokyoInput || isNaN(rawX) || isNaN(rawY)) {  
+ jgdConvertedBox.style.display = "none";  
+ jgdConvertedCoords.textContent = "X: --- m / Y: --- m";  
+ return null;  
+ }  
+  
+ const sysNum = parseInt(coordSystemSelect.value, 10);  
+ const converted = convertInputToJgdPlaneXY(rawX, rawY, sysNum, true);  
+ if (!converted) {  
+ jgdConvertedBox.style.display = "none";  
+ return null;  
+ }  
+  
+ jgdConvertedBox.style.display = "block";  
+ jgdConvertedCoords.textContent = \`X: ${converted.x.toFixed(3)} m / Y: ${converted.y.toFixed(3)} m (第${sysNum}系・JGD)\`;  
+ return converted;  
+ }  
+  
+ function updateNavigationMetrics() {  
+ const rawX = parseCleanNumber(inputX.value);  
+ const rawY = parseCleanNumber(inputY.value);  
+ const targetZ = parseCleanNumber(inputZ.value);  
+ const sysNum = parseInt(coordSystemSelect.value, 10);  
+ const useTokyoInput = Boolean(tokyoDatumCheckbox && tokyoDatumCheckbox.checked);  
+  
+ const convertedTarget = convertInputToJgdPlaneXY(rawX, rawY, sysNum, useTokyoInput);  
+ updateJgdConversionGuide();  
+  
+ if (!convertedTarget || isNaN(convertedTarget.x) || isNaN(convertedTarget.y)) {  
+ distDisplay.textContent = "測点まで--.--m";  
+ resetProximityUI();  
+ return;  
+ }  
+  
+ if (currentLat === null || currentLon === null) {  
+ return;  
+ }  
+  
+ const currentXY = latLonToPlaneXY(currentLat, currentLon, sysNum);  
+  
+ const dx = convertedTarget.x - currentXY.x;  
+ const dy = convertedTarget.y - currentXY.y;  
+  
+ const distance = Math.hypot(dx, dy);  
+ let azimuth = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;  
+  
+ distDisplay.textContent = \`測点まで${distance.toFixed(2)}m\`;  
+ bearingDisplay.textContent = \`方位角: ${azimuth.toFixed(1)}°\`;  
+  
+ let dz = null;  
+ if (!isNaN(targetZ) && currentAlt !== null) {  
+ dz = targetZ - currentAlt;  
+ const sign = dz >= 0 ? "+" : "";  
+ elevDisplay.textContent = \`高低差: ${sign}${dz.toFixed(2)}m\`;  
+ } else {  
+ elevDisplay.textContent = "高低差: --.--m";  
+ }  
+  
+ updateProximityUI(distance);  
+  
+ const relativeAngle = (azimuth - deviceHeading + 360) % 360;  
+ const signedAngle = ((relativeAngle + 180) % 360) - 180;  
+  
+ if (distance > ARRIVAL_DISTANCE_M) {  
+ arrowEl.style.transform = \`rotate(${relativeAngle}deg)\`;  
+ directionHintEl.textContent = formatRelativeTurnText(signedAngle);  
+ } else {  
+ arrowEl.style.transform = "rotate(0deg)";  
+ directionHintEl.textContent = "目標地点付近";  
+ }  
+  
+ updateSpatialTargetMarker(distance, signedAngle, dz);  
+ drawParcelMinimap();  
+ }  
+  
+ async function initOrientationSensor() {  
+ window.removeEventListener("deviceorientation", handleOrientation, true);  
+ if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {  
+ try {  
+ const response = await DeviceOrientationEvent.requestPermission();  
+ if (response === "granted") {  
+ window.addEventListener("deviceorientation", handleOrientation, true);  
+ }  
+ } catch (err) {  
+ console.warn("方位センサー許可エラー:", err);  
+ }  
+ } else {  
+ window.addEventListener("deviceorientation", handleOrientation, true);  
+ }  
+ }  
+  
+ function stopOrientationSensor() {  
+ window.removeEventListener("deviceorientation", handleOrientation, true);  
+ }  
+  
+ function handleOrientation(event) {  
+ if (event.webkitCompassHeading !== undefined) {  
+ deviceHeading = event.webkitCompassHeading;  
+ } else if (event.alpha !== null) {  
+ deviceHeading = (360 - event.alpha) % 360;  
+ }  
+ if (isNavigating) {  
+ updateNavigationMetrics();  
+ }  
+ }  
+  
+ async function startCamera() {  
+ try {  
+ if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;  
+ const stream = await navigator.mediaDevices.getUserMedia({  
+ video: { facingMode: "environment" },  
+ audio: false  
+ });  
+ cameraBg.srcObject = stream;  
+ cameraBg.style.display = "block";  
+ } catch (err) {  
+ console.warn("カメラ起動スキップ:", err);  
+ }  
+ }  
+  
+ function stopCamera() {  
+ if (cameraBg.srcObject) {  
+ cameraBg.srcObject.getTracks().forEach(track => track.stop());  
+ cameraBg.srcObject = null;  
+ }  
+ cameraBg.style.display = "none";  
+ }  
+  
+ async function requestWakeLock() {  
+ try {  
+ if ("wakeLock" in navigator) {  
+ wakeLock = await navigator.wakeLock.request("screen");  
+ }  
+ } catch (err) {  
+ console.warn("WakeLockエラー:", err);  
+ }  
+ }  
+  
+ async function beginNavigation() {  
+ if (isNavigating) return;  
+ const tx = parseCleanNumber(inputX.value);  
+ const ty = parseCleanNumber(inputY.value);  
+ if (isNaN(tx) || isNaN(ty)) {  
+ alert("SIMAファイルから測点を選択するか、X・Y座標を数値で入力してください。");  
+ return;  
+ }  
+  
+ if (selectedPointIndex === -1) {  
+ targetHudLabel.style.display = "inline-block";  
+ targetHudLabel.textContent = "目標：任意";  
+ }  
+  
+ isNavigating = true;  
+ startNavBtn.textContent = "ナビゲーション停止";  
+ startNavBtn.classList.add("active");  
+ syncFloatingNavButton();  
+ distDisplay.textContent = "測点まで測位中...";  
+  
+ setPanelVisibility(false);  
+  
+ isArEnabled = true;  
+ syncPowerSaveButtons();  
+  
+ await initOrientationSensor();  
+ await startCamera();  
+ await requestWakeLock();  
+  
+ if ("geolocation" in navigator) {  
+ if (watchId !== null) {  
+ navigator.geolocation.clearWatch(watchId);  
+ watchId = null;  
+ }  
+ watchId = navigator.geolocation.watchPosition(  
+ (pos) => {  
+ currentLat = pos.coords.latitude;  
+ currentLon = pos.coords.longitude;  
+ currentAlt = pos.coords.altitude;  
+ currentAccuracy = pos.coords.accuracy;  
+ updateNavigationMetrics();  
+ },  
+ (err) => {  
+ distDisplay.textContent = "測点までGPS待機";  
+ },  
+ {  
+ enableHighAccuracy: true,  
+ maximumAge: 0,  
+ timeout: 10000  
+ }  
+ );  
+ }  
+ }  
+  
+ function stopNavigation() {  
+ isNavigating = false;  
+ startNavBtn.textContent = "ナビゲーション開始";  
+ startNavBtn.classList.remove("active");  
+ syncFloatingNavButton();  
+  
+ if (watchId !== null) {  
+ navigator.geolocation.clearWatch(watchId);  
+ watchId = null;  
+ }  
+ stopOrientationSensor();  
+ stopCamera();  
+ isArEnabled = true;  
+ syncPowerSaveButtons();  
+ if (wakeLock !== null) {  
+ wakeLock.release().catch(() => {});  
+ wakeLock = null;  
+ }  
+ resetProximityUI();  
+ distDisplay.textContent = "測点まで--.--m";  
+ }  
+  
+ toggleArBtn.addEventListener("click", async () => {  
+ if (!isNavigating) return;  
+ isArEnabled = !isArEnabled;  
+ syncPowerSaveButtons();  
+ if (isArEnabled) {  
+ await initOrientationSensor();  
+ await startCamera();  
+ updateNavigationMetrics();  
+ } else {  
+ stopOrientationSensor();  
+ stopCamera();  
+ spatialMarkerEl.style.display = "none";  
+ }  
+ });  
+  
+ floatingNavToggleBtn.addEventListener("click", async () => {  
+ if (isNavigating) {  
+ stopNavigation();  
+ } else {  
+ await beginNavigation();  
+ }  
+ });  
+  
+ startNavBtn.addEventListener("click", async () => {  
+ if (!isNavigating) {  
+ await beginNavigation();  
+ } else {  
+ stopNavigation()
+<!DOCTYPE html>
 <html lang="ja">
 <head>
  <meta charset="UTF-8">
@@ -772,7 +3073,7 @@
  const minimapWidget = document.getElementById("parcel-minimap-widget");
  const minimapTitleEl = document.getElementById("minimap-title");
  const minimapScopeBtn = document.getElementById("minimap-scope-btn");
-  const minimapCollapseBtn = document.getElementById("minimap-collapse-btn");
+ const minimapCollapseBtn = document.getElementById("minimap-collapse-btn");
  const minimapCanvas = document.getElementById("parcel-minimap-canvas");
  const minimapStatusText = document.getElementById("minimap-status-text");
 
@@ -1776,17 +4077,6 @@
  ctx.font = isActive ? "bold 18px sans-serif" : "15px sans-serif";
  ctx.fillStyle = isActive ? "#e0f2fe" : isAdj ? "#fde68a" : "#94a3b8";
  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(parcel.name, lx, ly);
- }
- if (selectedPointIndex >= 0 && curPt) {
- const [tx, ty] = toScreen(curPt.x, curPt.y);
- const drawSeqArrow = (otherPt, color) => {
- if (!otherPt) return;
- const [ox, oy] = toScreen(otherPt.x, otherPt.y);
- ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
- ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(ox, oy); ctx.stroke(); ctx.restore();
- };
- if (selectedPointIndex > 0) drawSeqArrow(simaPoints[selectedPointIndex - 1], "rgba(148, 163, 184, 0.7)");
- if (selectedPointIndex < simaPoints.length - 1) drawSeqArrow(simaPoints[selectedPointIndex + 1], "rgba(52, 211, 153, 0.9)");
  }
  minimapHitPoints = [];
  const plotted = new Set();
