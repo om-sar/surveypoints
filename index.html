@@ -490,6 +490,35 @@
       background: #ff1744;
       color: #ffffff;
     }
+    #parcel-minimap-widget {
+      display: none; position: fixed; right: 4%; bottom: 184px; width: 224px; max-width: 62vw; z-index: 19;
+      background: rgba(10, 16, 26, 0.92); border: 1.5px solid #00e5ff; border-radius: 12px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.85); overflow: hidden; backdrop-filter: blur(6px);
+    }
+    #parcel-minimap-widget.collapsed { width: auto; max-width: 92vw; }
+    .minimap-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 6px 8px; background: rgba(18, 30, 48, 0.96);
+      border-bottom: 1px solid rgba(0, 229, 255, 0.3); font-size: 11px; font-weight: bold; color: #e0f2fe;
+    }
+    #parcel-minimap-widget.collapsed .minimap-header { border-bottom: none; padding: 6px 10px; }
+    .minimap-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #7dd3fc; }
+    .minimap-actions { display: flex; gap: 4px; flex-shrink: 0; }
+    .minimap-btn {
+      background: rgba(30, 45, 68, 0.95); color: #e2e8f0; border: 1px solid #475569;
+      border-radius: 5px; padding: 2px 6px; font-size: 10px; font-weight: bold; cursor: pointer; white-space: nowrap;
+    }
+    .minimap-btn.active { background: rgba(0, 229, 255, 0.22); border-color: #00e5ff; color: #a5f3fc; }
+    .minimap-body { position: relative; padding: 6px; }
+    #parcel-minimap-widget.collapsed .minimap-body, #parcel-minimap-widget.collapsed .minimap-footer { display: none; }
+    #parcel-minimap-canvas {
+      display: block; width: 100%; height: 136px; background: #060b12;
+      border-radius: 7px; border: 1px solid rgba(148, 163, 184, 0.25); touch-action: manipulation;
+    }
+    .minimap-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 8px 6px; font-size: 10px; color: #cbd5e1; }
+    .minimap-legend { display: flex; align-items: center; gap: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 2px; vertical-align: middle; }
+    .parcel-sub-pill { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.35); }
   </style>
 </head>
 <body>
@@ -525,6 +554,25 @@
     <div id="target-hud-label">目標：未設定</div>
   </div>
 
+  <div id="parcel-minimap-widget" class="collapsed">
+    <div class="minimap-header">
+      <span class="minimap-title" id="minimap-title">画地結線図</span>
+      <div class="minimap-actions">
+        <button type="button" id="minimap-scope-btn" class="minimap-btn active" title="周辺画地⇔全画地">周辺</button>
+        <button type="button" id="minimap-orient-btn" class="minimap-btn" title="北基準⇔機首上">北上</button>
+        <button type="button" id="minimap-collapse-btn" class="minimap-btn">開く</button>
+      </div>
+    </div>
+    <div class="minimap-body"><canvas id="parcel-minimap-canvas" width="424" height="272"></canvas></div>
+    <div class="minimap-footer">
+      <div class="minimap-legend">
+        <span><i class="legend-dot" style="background:#00e5ff;"></i>選択画地</span>
+        <span><i class="legend-dot" style="background:#f59e0b;"></i>隣接</span>
+        <span><i class="legend-dot" style="background:#ffea00;"></i>目標</span>
+      </div>
+      <span id="minimap-status-text">タップで切替</span>
+    </div>
+  </div>
   <!-- 「パネルを隠す」押下後のフローティングコントロール -->
   <div id="hidden-panel-controls">
     <div class="floating-row" id="nav-power-controls" style="display: none; grid-template-columns: 1fr;">
@@ -590,6 +638,7 @@
         </div>
         <div id="active-target-banner">
           ターゲット: <span id="active-target-name">-</span>
+          <span id="active-target-parcel-info" class="parcel-sub-pill" style="display:none;"></span>
         </div>
       </div>
 
@@ -627,9 +676,6 @@
         </div>
         <div id="jgd-converted-coords" style="font-size: 14px; font-weight: bold; color: #ffffff; line-height: 1.45;">
           X: --- m / Y: --- m
-        </div>
-        <div style="font-size: 11px; color: #a7f3d0; margin-top: 4px; line-height: 1.35;">
-          ※近似変換（全国平均3パラメータ／地域歪み等により数m〜の誤差あり。厳密値は国土地理院の変換ツール等を使用）
         </div>
       </div>
 
@@ -679,6 +725,7 @@
     let currentAccuracy = null;
     let deviceHeading = 0;
     let proximityState = "normal"; // "normal" | "approaching" | "arrived"
+    let simaParcels = []; let parcelAdjacency = new Map(); let minimapScope = "neighbors"; let minimapHeadingUp = false; let minimapCollapsed = true; let minimapHitPoints = [];
 
     // DOM要素
     const fileInput = document.getElementById("sima-file-input");
@@ -719,6 +766,14 @@
 
     const controlPanel = document.getElementById("control-panel");
     const cameraBg = document.getElementById("camera-bg");
+    const targetParcelInfoEl = document.getElementById("active-target-parcel-info");
+    const minimapWidget = document.getElementById("parcel-minimap-widget");
+    const minimapTitleEl = document.getElementById("minimap-title");
+    const minimapScopeBtn = document.getElementById("minimap-scope-btn");
+    const minimapOrientBtn = document.getElementById("minimap-orient-btn");
+    const minimapCollapseBtn = document.getElementById("minimap-collapse-btn");
+    const minimapCanvas = document.getElementById("parcel-minimap-canvas");
+    const minimapStatusText = document.getElementById("minimap-status-text");
 
     // AR表示トグルボタンの表示同期（ナビ中のみ表示／OFF時はカメラも連動停止）
     function syncPowerSaveButtons() {
@@ -830,7 +885,7 @@
       }
 
       const pt = (selectedPointIndex >= 0 && simaPoints[selectedPointIndex]) ? simaPoints[selectedPointIndex] : null;
-      const pointLabel = pt ? (pt.sourceType === "kml" ? pt.name : `${pt.id}:${pt.name}`) : "目標点";
+      const pointLabel = pt ? `${pt.id}:${pt.name}` : "目標点";
       const elevPart = (dz !== null && !isNaN(dz)) ? ` / ${dz >= 0 ? "+" : ""}${dz.toFixed(1)}m` : "";
       spatialMarkerTextEl.textContent = `${pointLabel} (${distance.toFixed(1)}m${elevPart})`;
       spatialMarkerEl.style.display = "flex";
@@ -852,11 +907,13 @@
       if (visible) {
         controlPanel.style.display = "block";
         hiddenPanelControls.style.display = "none";
+        syncMinimapVisibility();
       } else {
         controlPanel.style.display = "none";
         hiddenPanelControls.style.display = "flex";
         syncFloatingNavButton();
         updateAdjacentPointButtons();
+        syncMinimapVisibility();
       }
     }
 
@@ -881,26 +938,37 @@
     }
 
     // 前後の座標ボタン表示の更新
+    function getPrimaryParcelName(pt) {
+      return (pt && Array.isArray(pt.parcelNames) && pt.parcelNames.length) ? pt.parcelNames[0] : "";
+    }
+    function isSameParcel(ptA, ptB) {
+      if (!ptA || !ptB) return false;
+      const a = ptA.parcelIds || [], b = ptB.parcelIds || [];
+      return a.length > 0 && b.length > 0 && a.some(id => b.includes(id));
+    }
+    function formatPointLabel(pt) {
+      if (!pt) return "";
+      if (pt.sourceType === "kml") return `${pt.color ? "● " : ""}${pt.name}`;
+      const pNames = (pt.parcelNames && pt.parcelNames.length) ? pt.parcelNames.join("/") : "";
+      return `${pNames ? `[${pNames}] ` : ""}No.${pt.id} [${pt.name}]`;
+    }
     function updateAdjacentPointButtons() {
       syncFloatingNavButton();
-
+      const curPt = (selectedPointIndex >= 0 && simaPoints[selectedPointIndex]) ? simaPoints[selectedPointIndex] : null;
       if (selectedPointIndex > 0 && simaPoints[selectedPointIndex - 1]) {
         const prevPt = simaPoints[selectedPointIndex - 1];
-        prevPointBtn.textContent = `前の座標：${prevPt.id}(${prevPt.name})`;
+        const prevParcel = getPrimaryParcelName(prevPt);
+        const tag = (curPt && prevParcel && !isSameParcel(curPt, prevPt)) ? `[${prevParcel}] ` : "";
+        prevPointBtn.textContent = `前：${tag}${prevPt.id}(${prevPt.name})`;
         prevPointBtn.disabled = false;
-      } else {
-        prevPointBtn.textContent = "";
-        prevPointBtn.disabled = true;
-      }
-
+      } else { prevPointBtn.textContent = ""; prevPointBtn.disabled = true; }
       if (selectedPointIndex >= 0 && selectedPointIndex < simaPoints.length - 1 && simaPoints[selectedPointIndex + 1]) {
         const nextPt = simaPoints[selectedPointIndex + 1];
-        nextPointBtn.textContent = `次の座標：${nextPt.id}(${nextPt.name})`;
+        const nextParcel = getPrimaryParcelName(nextPt);
+        const tag = (curPt && nextParcel && !isSameParcel(curPt, nextPt)) ? `[${nextParcel}] ` : "";
+        nextPointBtn.textContent = `次：${tag}${nextPt.id}(${nextPt.name})`;
         nextPointBtn.disabled = false;
-      } else {
-        nextPointBtn.textContent = "";
-        nextPointBtn.disabled = true;
-      }
+      } else { nextPointBtn.textContent = ""; nextPointBtn.disabled = true; }
     }
 
     // 目標ポイントの色スタイルをARマーカー・バナー・HUDに適用
@@ -961,16 +1029,6 @@
       targetHudLabel.style.color = readableText;
     }
 
-    // 測点種別に応じた表示ラベルを返す共通フォーマッタ
-    function formatPointLabel(pt) {
-      if (!pt) return "";
-      if (pt.sourceType === "kml") {
-        const colorDot = pt.color ? "● " : "";
-        return `${colorDot}${pt.name}`;
-      }
-      return `No.${pt.id} [${pt.name}]`;
-    }
-
     // 指定インデックスの測点を選択状態にする共通処理
     function selectSimaPointByIndex(idx) {
       if (idx < 0 || idx >= simaPoints.length) {
@@ -996,11 +1054,21 @@
       inputY.value = pt.y;
       inputZ.value = pt.z !== null ? pt.z : "";
 
-      const labelText = formatPointLabel(pt);
+      const colorDot = pt.color ? `● ` : "";
+      const labelText = pt.sourceType === "kml"
+        ? `${colorDot}${pt.name}`
+        : `No.${pt.id} [${pt.name}]`;
 
       targetBanner.style.display = "block";
       targetNameEl.textContent = labelText;
-
+      if (pt.parcelNames && pt.parcelNames.length) {
+        const adjNames = getAdjacentParcelNamesForPoint(pt);
+        targetParcelInfoEl.style.display = "inline-block";
+        targetParcelInfoEl.textContent = adjNames.length ? `隣接: ${adjNames.join(", ")}` : `画地: ${pt.parcelNames.join("/")}`;
+      } else {
+        targetParcelInfoEl.style.display = "none";
+        targetParcelInfoEl.textContent = "";
+      }
       targetHudLabel.style.display = "inline-block";
       targetHudLabel.textContent = `目標：${labelText}`;
 
@@ -1087,29 +1155,17 @@
       return namedColors[s] || null;
     }
 
-    // GoogleマイマップのスタイルIDまたは明示的な #RRGGBB 表記から16進カラーコードを抽出する
+    // 文字列やスタイルID・アイコンURLから16進カラーコード（#RRGGBB）を抽出する
     function extractHexColorFromText(rawText) {
       if (!rawText) return null;
-      const str = String(rawText).trim();
-
-      // 1) Googleマイマップの点スタイルID（例: #icon-1899-0288D1, #icon-1899-E65100-normal）
-      const iconStyleMatch = str.match(/^#?icon-\d+-([0-9a-fA-F]{6})(?:-[a-zA-Z0-9]+)*$/i);
-      if (iconStyleMatch) {
-        return `#${iconStyleMatch[1].toLowerCase()}`;
-      }
-
-      // 2) Googleマイマップの線・ポリゴンスタイルID（例: #line-0288D1-1200-nodesc, #poly-1267FF-1200-77-nodesc）
-      const shapeStyleMatch = str.match(/^#?(?:line|poly)-([0-9a-fA-F]{6})(?:-\d+)*(?:-[a-zA-Z0-9]+)*$/i);
-      if (shapeStyleMatch) {
-        return `#${shapeStyleMatch[1].toLowerCase()}`;
-      }
-
-      // 3) 明示的な #RRGGBB 表記のみ許容（裸の6桁数字・IDの誤検出を排除）
-      const explicitHex = str.match(/(?:^|[\s:;,(=])#([0-9a-fA-F]{6})(?=$|[\s:;,)/&])/);
-      if (explicitHex) {
-        const hex = explicitHex[1].toUpperCase();
-        if (hex !== "FFFFFF" && hex !== "000000") {
-          return `#${hex.toLowerCase()}`;
+      const str = String(rawText);
+      // 1) #RRGGBB またはスタイルID内の -RRGGBB 形式（例: #icon-1899-E65100-normal, icon-1899-0288D1）
+      const hexMatches = str.matchAll(/(?:^|[^0-9a-fA-F])#?([0-9a-fA-F]{6})(?=$|[^0-9a-fA-F])/g);
+      for (const m of hexMatches) {
+        const cand = `#${m[1].toUpperCase()}`;
+        // 典型的なKMLデフォルトアイコン色や透過黒・白のみの誤検出を除外しつつ、明示された6桁カラーを優先
+        if (cand !== "FFFFFF" && cand !== "000000") {
+          return `#${m[1].toLowerCase()}`;
         }
       }
       return null;
@@ -1450,8 +1506,7 @@
           || (labelStyle && labelStyle.getElementsByTagName("color")[0]);
         const hrefEl = iconStyle && iconStyle.getElementsByTagName("href")[0];
         const resolved = normalizeKmlColor(colorEl && colorEl.textContent)
-          || inferColorFromIconHref(hrefEl && hrefEl.textContent)
-          || extractHexColorFromText(id);
+          || inferColorFromIconHref(hrefEl && hrefEl.textContent);
         if (resolved) {
           styleColors.set(id, resolved);
         }
@@ -1570,11 +1625,16 @@
             } catch (err) {
               text = new TextDecoder("utf-8").decode(buffer);
             }
-            simaPoints = parseSimaText(text);
+            const parsedSima = parseSimaFull(text);
+            simaPoints = parsedSima.points;
+            simaParcels = parsedSima.parcels;
+            parcelAdjacency = parsedSima.adjacency;
           }
+          if (lowerName.endsWith(".kmz") || lowerName.endsWith(".kml")) { simaParcels = []; parcelAdjacency = new Map(); }
           selectedPointIndex = -1;
           populatePointList(simaPoints);
           updateAdjacentPointButtons();
+          syncMinimapVisibility();
         } catch (err) {
           alert(`ファイル読込エラー: ${err.message || err}`);
           simaPoints = [];
@@ -1586,28 +1646,204 @@
       reader.readAsArrayBuffer(file);
     });
 
-    // A01レコード解析
-    function parseSimaText(text) {
+    function parseSimaFull(text) {
       const lines = text.split(/\r\n|\r|\n/);
-      const results = [];
+      const points = [], pointIndexById = new Map(), parcels = [];
+      let currentParcel = null;
       for (const line of lines) {
         const trimmed = line.trim();
-        if (!trimmed.startsWith("A01,")) continue;
-        const cols = trimmed.split(",");
-        if (cols.length >= 5) {
-          const id = cols[1].trim();
-          const name = cols[2].trim();
-          const x = parseFloat(cols[3].trim());
-          const y = parseFloat(cols[4].trim());
+        if (!trimmed) continue;
+        const cols = trimmed.split(","), rec = cols[0].trim();
+        if (rec === "A01" && cols.length >= 5) {
+          const id = cols[1].trim(), name = cols[2].trim();
+          const x = parseFloat(cols[3].trim()), y = parseFloat(cols[4].trim());
           const zStr = cols[5] ? cols[5].trim() : "";
           const z = (zStr !== "" && !isNaN(parseFloat(zStr))) ? parseFloat(zStr) : null;
           if (!isNaN(x) && !isNaN(y)) {
-            results.push({ id, name, x, y, z });
+            const pt = { id, name, x, y, z, parcelIds: [], parcelNames: [], sourceType: "sima" };
+            const idx = points.length;
+            points.push(pt);
+            if (!pointIndexById.has(id)) pointIndexById.set(id, idx);
+          }
+        } else if (rec === "D00") {
+          currentParcel = { id: (cols[1] || "").trim(), name: (cols[2] || cols[1] || "").trim() || `画地${parcels.length + 1}`, pointIds: [], pointIndices: [] };
+        } else if (rec === "B01" && currentParcel && cols.length >= 2) {
+          const pid = cols[1].trim();
+          if (pid) currentParcel.pointIds.push(pid);
+        } else if (rec === "D99" && currentParcel) {
+          const seen = new Set();
+          for (const pid of currentParcel.pointIds) {
+            const idx = pointIndexById.get(pid);
+            if (idx !== undefined && !seen.has(idx)) {
+              seen.add(idx);
+              currentParcel.pointIndices.push(idx);
+              const pt = points[idx];
+              const pKey = `${currentParcel.id}::${currentParcel.name}`;
+              if (!pt.parcelIds.includes(pKey)) { pt.parcelIds.push(pKey); pt.parcelNames.push(currentParcel.name); }
+            }
+          }
+          parcels.push(currentParcel);
+          currentParcel = null;
+        }
+      }
+      const adj = new Map();
+      for (let i = 0; i < parcels.length; i++) adj.set(i, new Set());
+      for (let i = 0; i < parcels.length; i++) {
+        const setA = new Set(parcels[i].pointIds);
+        for (let j = i + 1; j < parcels.length; j++) {
+          if (parcels[j].pointIds.some(pid => setA.has(pid))) { adj.get(i).add(j); adj.get(j).add(i); }
+        }
+      }
+      return { points, parcels, adjacency: adj };
+    }
+    function parseSimaText(text) { return parseSimaFull(text).points; }
+    function getActiveParcelIndicesForPoint(pt) {
+      if (!pt || !pt.parcelIds || !pt.parcelIds.length) return [];
+      const keys = new Set(pt.parcelIds), result = [];
+      simaParcels.forEach((p, idx) => { if (keys.has(`${p.id}::${p.name}`)) result.push(idx); });
+      return result;
+    }
+    function getAdjacentParcelNamesForPoint(pt) {
+      const activeIndices = getActiveParcelIndicesForPoint(pt);
+      if (!activeIndices.length) return [];
+      const activeSet = new Set(activeIndices), names = [];
+      for (const pIdx of activeIndices) {
+        const neighbors = parcelAdjacency.get(pIdx);
+        if (!neighbors) continue;
+        for (const nIdx of neighbors) {
+          if (!activeSet.has(nIdx) && simaParcels[nIdx]) {
+            const nm = simaParcels[nIdx].name;
+            if (!names.includes(nm)) names.push(nm);
           }
         }
       }
-      return results;
+      return names;
     }
+    function syncMinimapVisibility() {
+      const isPanelHidden = controlPanel.style.display === "none";
+      const hasParcels = simaParcels.length > 0 || simaPoints.length > 1;
+      if (isPanelHidden && hasParcels) {
+        minimapWidget.style.display = "block";
+        minimapWidget.classList.toggle("collapsed", minimapCollapsed);
+        minimapCollapseBtn.textContent = minimapCollapsed ? "開く" : "畳む";
+        drawParcelMinimap();
+      } else { minimapWidget.style.display = "none"; }
+    }
+    function drawParcelMinimap() {
+      if (!minimapCanvas || minimapCollapsed) return;
+      const ctx = minimapCanvas.getContext("2d"), w = minimapCanvas.width, h = minimapCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+      const curPt = (selectedPointIndex >= 0 && simaPoints[selectedPointIndex]) ? simaPoints[selectedPointIndex] : null;
+      const activeParcelSet = new Set(getActiveParcelIndicesForPoint(curPt));
+      const adjParcelSet = new Set();
+      for (const pIdx of activeParcelSet) {
+        const neighbors = parcelAdjacency.get(pIdx);
+        if (neighbors) neighbors.forEach(n => { if (!activeParcelSet.has(n)) adjParcelSet.add(n); });
+      }
+      let visibleParcelIndices = [];
+      if (simaParcels.length > 0) {
+        if (minimapScope === "all" || activeParcelSet.size === 0) {
+          visibleParcelIndices = simaParcels.map((_, i) => i);
+          minimapTitleEl.textContent = `全画地 (${simaParcels.length})`;
+        } else {
+          visibleParcelIndices = Array.from(new Set([...activeParcelSet, ...adjParcelSet]));
+          minimapTitleEl.textContent = `画地 ${simaParcels[Array.from(activeParcelSet)[0]].name} +隣接${adjParcelSet.size}`;
+        }
+      } else { minimapTitleEl.textContent = `測点図 (${simaPoints.length}点)`; }
+      const coords = [];
+      if (visibleParcelIndices.length > 0) {
+        for (const pIdx of visibleParcelIndices) for (const ptIdx of simaParcels[pIdx].pointIndices) { const pt = simaPoints[ptIdx]; if (pt) coords.push({ x: pt.x, y: pt.y }); }
+      } else { simaPoints.forEach(pt => coords.push({ x: pt.x, y: pt.y })); }
+      if (currentLat !== null && currentLon !== null) {
+        const sysNum = parseInt(coordSystemSelect.value, 10) || 15;
+        const cxy = latLonToPlaneXY(currentLat, currentLon, sysNum);
+        coords.push({ x: cxy.x, y: cxy.y });
+      }
+      if (!coords.length) return;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const c of coords) { if (c.x < minX) minX = c.x; if (c.x > maxX) maxX = c.x; if (c.y < minY) minY = c.y; if (c.y > maxY) maxY = c.y; }
+      const spanX = Math.max(maxX - minX, 5), spanY = Math.max(maxY - minY, 5), pad = 28;
+      const scale = Math.min((w - pad * 2) / spanY, (h - pad * 2) / spanX);
+      const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+      const rotRad = minimapHeadingUp ? (-deviceHeading * Math.PI / 180) : 0;
+      const toScreen = (x, y) => {
+        let dx = (y - cy) * scale, dy = -(x - cx) * scale;
+        if (rotRad !== 0) { const cosR = Math.cos(rotRad), sinR = Math.sin(rotRad); [dx, dy] = [dx * cosR - dy * sinR, dx * sinR + dy * cosR]; }
+        return [w / 2 + dx, h / 2 + dy];
+      };
+      const drawOrder = visibleParcelIndices.slice().sort((a, b) => (activeParcelSet.has(a) ? 2 : adjParcelSet.has(a) ? 1 : 0) - (activeParcelSet.has(b) ? 2 : adjParcelSet.has(b) ? 1 : 0));
+      for (const pIdx of drawOrder) {
+        const parcel = simaParcels[pIdx], pts = parcel.pointIndices.map(i => simaPoints[i]).filter(Boolean);
+        if (pts.length < 2) continue;
+        const isActive = activeParcelSet.has(pIdx), isAdj = adjParcelSet.has(pIdx);
+        ctx.beginPath();
+        pts.forEach((pt, k) => { const [sx, sy] = toScreen(pt.x, pt.y); if (k === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); });
+        ctx.closePath();
+        ctx.fillStyle = isActive ? "rgba(0, 229, 255, 0.16)" : isAdj ? "rgba(245, 158, 11, 0.10)" : "rgba(148, 163, 184, 0.06)";
+        ctx.strokeStyle = isActive ? "#00e5ff" : isAdj ? "rgba(245, 158, 11, 0.75)" : "rgba(148, 163, 184, 0.35)";
+        ctx.lineWidth = isActive ? 3 : isAdj ? 1.6 : 1.2;
+        ctx.fill(); ctx.stroke();
+        const [lx, ly] = toScreen(pts.reduce((s, p) => s + p.x, 0) / pts.length, pts.reduce((s, p) => s + p.y, 0) / pts.length);
+        ctx.font = isActive ? "bold 18px sans-serif" : "15px sans-serif";
+        ctx.fillStyle = isActive ? "#e0f2fe" : isAdj ? "#fde68a" : "#94a3b8";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(parcel.name, lx, ly);
+      }
+      if (selectedPointIndex >= 0 && curPt) {
+        const [tx, ty] = toScreen(curPt.x, curPt.y);
+        const drawSeqArrow = (otherPt, color) => {
+          if (!otherPt) return;
+          const [ox, oy] = toScreen(otherPt.x, otherPt.y);
+          ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+          ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(ox, oy); ctx.stroke(); ctx.restore();
+        };
+        if (selectedPointIndex > 0) drawSeqArrow(simaPoints[selectedPointIndex - 1], "rgba(148, 163, 184, 0.7)");
+        if (selectedPointIndex < simaPoints.length - 1) drawSeqArrow(simaPoints[selectedPointIndex + 1], "rgba(52, 211, 153, 0.9)");
+      }
+      minimapHitPoints = [];
+      const plotted = new Set();
+      for (const pIdx of visibleParcelIndices) for (const ptIdx of simaParcels[pIdx].pointIndices) plotted.add(ptIdx);
+      if (!plotted.size) simaPoints.forEach((_, idx) => plotted.add(idx));
+      plotted.forEach((ptIdx) => {
+        const pt = simaPoints[ptIdx]; if (!pt) return;
+        const [sx, sy] = toScreen(pt.x, pt.y);
+        minimapHitPoints.push({ index: ptIdx, sx, sy });
+        const isTarget = ptIdx === selectedPointIndex;
+        ctx.beginPath(); ctx.arc(sx, sy, isTarget ? 7 : 3.8, 0, Math.PI * 2);
+        ctx.fillStyle = isTarget ? "#ffea00" : "#e2e8f0"; ctx.fill();
+        if (isTarget) { ctx.strokeStyle = "#000000"; ctx.lineWidth = 2; ctx.stroke(); }
+      });
+      if (currentLat !== null && currentLon !== null) {
+        const sysNum = parseInt(coordSystemSelect.value, 10) || 15;
+        const cxy = latLonToPlaneXY(currentLat, currentLon, sysNum);
+        const [gx, gy] = toScreen(cxy.x, cxy.y);
+        const headingRad = minimapHeadingUp ? (-Math.PI / 2) : ((deviceHeading - 90) * Math.PI / 180);
+        ctx.beginPath(); ctx.moveTo(gx, gy); ctx.arc(gx, gy, 24, headingRad - 0.35, headingRad + 0.35); ctx.closePath();
+        ctx.fillStyle = "rgba(0, 230, 118, 0.25)"; ctx.fill();
+        ctx.beginPath(); ctx.arc(gx, gy, 5.5, 0, Math.PI * 2); ctx.fillStyle = "#00e676"; ctx.fill();
+      }
+      minimapStatusText.textContent = (curPt && curPt.parcelNames && curPt.parcelNames.length) ? `${curPt.parcelNames[0]} / ${curPt.id}` : "タップで切替";
+    }
+    minimapScopeBtn.addEventListener("click", () => {
+      minimapScope = minimapScope === "neighbors" ? "all" : "neighbors";
+      minimapScopeBtn.textContent = minimapScope === "neighbors" ? "周辺" : "全画地";
+      minimapScopeBtn.classList.toggle("active", minimapScope === "neighbors");
+      drawParcelMinimap();
+    });
+    minimapOrientBtn.addEventListener("click", () => {
+      minimapHeadingUp = !minimapHeadingUp;
+      minimapOrientBtn.textContent = minimapHeadingUp ? "機首上" : "北上";
+      minimapOrientBtn.classList.toggle("active", minimapHeadingUp);
+      drawParcelMinimap();
+    });
+    minimapCollapseBtn.addEventListener("click", () => { minimapCollapsed = !minimapCollapsed; syncMinimapVisibility(); });
+    minimapCanvas.addEventListener("click", (e) => {
+      const rect = minimapCanvas.getBoundingClientRect();
+      const px = (e.clientX - rect.left) * (minimapCanvas.width / rect.width);
+      const py = (e.clientY - rect.top) * (minimapCanvas.height / rect.height);
+      let bestIdx = -1, bestDist = 26;
+      for (const hp of minimapHitPoints) { const d = Math.hypot(hp.sx - px, hp.sy - py); if (d < bestDist) { bestDist = d; bestIdx = hp.index; } }
+      if (bestIdx >= 0) selectSimaPointByIndex(bestIdx);
+    });
 
     // ドロップダウン生成
     function populatePointList(points) {
@@ -1633,9 +1869,10 @@
         const opt = document.createElement("option");
         opt.value = idx;
         const zInfo = pt.z !== null ? ` (Z:${pt.z.toFixed(2)}m)` : "";
+        const parcelPrefix = (pt.parcelNames && pt.parcelNames.length) ? `[${pt.parcelNames.join("/")}] ` : "";
         const prefix = pt.sourceType === "kml"
           ? `${getColorSwatchEmoji(pt.color)} ${pt.name}`
-          : `${pt.id} : ${pt.name}`;
+          : `${parcelPrefix}${pt.id} : ${pt.name}`;
         opt.textContent = `${prefix}${zInfo}`;
         pointSelect.appendChild(opt);
       });
@@ -1660,7 +1897,7 @@
 
         if (selectedPointIndex >= 0 && simaPoints[selectedPointIndex]) {
           const pt = simaPoints[selectedPointIndex];
-          const labelText = formatPointLabel(pt);
+          const labelText = `No.${pt.id} [${pt.name}]`;
           targetBanner.style.display = "block";
           targetNameEl.textContent = `${labelText} (補正・任意入力中)`;
           if (!isNaN(tx) && !isNaN(ty)) {
@@ -1791,24 +2028,18 @@
       const cosF = Math.cos(phiF);
       const tanF = Math.tan(phiF);
       const NF = a / Math.sqrt(1 - e2 * sinF * sinF);
-      const MF = a * (1 - e2) / Math.pow(1 - e2 * sinF * sinF, 1.5);
       const etaF2 = ep2 * cosF * cosF;
       const tF2 = tanF * tanF;
-      const tF4 = tF2 * tF2;
 
-      const D = y / (m0 * NF);
-      const D2 = D * D;
+      const yOverM0NF = y / (m0 * NF);
+      const yOverM0NF2 = yOverM0NF * yOverM0NF;
 
-      const lat = phiF - (NF * tanF / MF) * (
-        D2 / 2
-        - (5 + 3 * tF2 + 10 * etaF2 - 4 * etaF2 * etaF2 - 9 * ep2) * D2 * D2 / 24
-        + (61 + 90 * tF2 + 298 * etaF2 + 45 * tF4 - 252 * ep2 - 3 * etaF2 * etaF2) * D2 * D2 * D2 / 720
+      const lat = phiF - (tanF * yOverM0NF2 / 2) * (
+        1 - ((5 + 3 * tF2 + etaF2 - 9 * etaF2 * tF2) * yOverM0NF2) / 12
       );
-      const lon = lon0 + (
-        D
-        - (1 + 2 * tF2 + etaF2) * D * D2 / 6
-        + (5 - 2 * etaF2 + 28 * tF2 - 3 * etaF2 * etaF2 + 8 * ep2 + 24 * tF4) * D * D2 * D2 / 120
-      ) / cosF;
+      const lon = lon0 + (yOverM0NF / cosF) * (
+        1 - ((1 + 2 * tF2 + etaF2) * yOverM0NF2) / 6
+      );
 
       return {
         lat: lat * 180 / Math.PI,
@@ -1816,48 +2047,13 @@
       };
     }
 
-    // 日本測地系 (Tokyo Datum / Bessel 1841) -> 世界測地系 (JGD / GRS80)
-    // 全国平均3パラメータ地心変換（近似変換）
-    function tokyoToJgdLatLon(latDeg, lonDeg, h = 0) {
-      const besselA = 6377397.155;
-      const besselF = 1 / 299.1528128;
-      const besselE2 = 2 * besselF - besselF * besselF;
-
-      const grs80A = 6378137.0;
-      const grs80F = 1 / 298.257222101;
-      const grs80E2 = 2 * grs80F - grs80F * grs80F;
-      const grs80B = grs80A * (1 - grs80F);
-      const grs80Ep2 = (grs80A * grs80A - grs80B * grs80B) / (grs80B * grs80B);
-
-      // 全国平均3パラメータ平行移動量 (m)
-      const dx = -146.414;
-      const dy = 507.337;
-      const dz = 680.507;
-
-      const lat = latDeg * Math.PI / 180;
-      const lon = lonDeg * Math.PI / 180;
-      const sinLat = Math.sin(lat);
-      const cosLat = Math.cos(lat);
-      const N = besselA / Math.sqrt(1 - besselE2 * sinLat * sinLat);
-
-      const X = (N + h) * cosLat * Math.cos(lon) + dx;
-      const Y = (N + h) * cosLat * Math.sin(lon) + dy;
-      const Z = (N * (1 - besselE2) + h) * sinLat + dz;
-
-      // Bowring法でGRS80緯度経度へ逆変換
-      const p = Math.hypot(X, Y);
-      const theta = Math.atan2(Z * grs80A, p * grs80B);
-      const sinT = Math.sin(theta);
-      const cosT = Math.cos(theta);
-      const jLat = Math.atan2(
-        Z + grs80Ep2 * grs80B * sinT * sinT * sinT,
-        p - grs80E2 * grs80A * cosT * cosT * cosT
-      );
-      const jLon = Math.atan2(Y, X);
-
+    // 日本測地系 (Tokyo Datum / Bessel 1841) 緯度経度 -> 世界測地系 (JGD / GRS80) 緯度経度変換
+    function tokyoToJgdLatLon(latDeg, lonDeg) {
+      const dLatSec = 0.00010695 * latDeg * latDeg - 0.0046015 * latDeg + 10.69557;
+      const dLonSec = 0.000046643 * latDeg * latDeg - 0.0032851 * latDeg + 10.66861;
       return {
-        lat: jLat * 180 / Math.PI,
-        lon: jLon * 180 / Math.PI
+        lat: latDeg - dLatSec / 3600,
+        lon: lonDeg - dLonSec / 3600
       };
     }
 
@@ -1957,6 +2153,7 @@
       }
 
       updateSpatialTargetMarker(distance, signedAngle, dz);
+      drawParcelMinimap();
 
     }
 
