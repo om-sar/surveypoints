@@ -665,7 +665,7 @@
  <label style="visibility: hidden;">オプション</label>
  <label class="z-option-box" for="tokyo-datum-checkbox">
  <input type="checkbox" id="tokyo-datum-checkbox">
- <span class="z-option-label"><del style="text-decoration: line-through;">日本測地系変換</del><br><span style="font-size: 11px; color: #94a3b8; font-weight: normal;">（動作検証中）</span></span>
+ <span class="z-option-label">日本測地系変換</span>
  </label>
  </div>
  </div>
@@ -772,7 +772,7 @@
  const minimapWidget = document.getElementById("parcel-minimap-widget");
  const minimapTitleEl = document.getElementById("minimap-title");
  const minimapScopeBtn = document.getElementById("minimap-scope-btn");
- const minimapCollapseBtn = document.getElementById("minimap-collapse-btn");
+  const minimapCollapseBtn = document.getElementById("minimap-collapse-btn");
  const minimapCanvas = document.getElementById("parcel-minimap-canvas");
  const minimapStatusText = document.getElementById("minimap-status-text");
 
@@ -900,6 +900,7 @@
  spatialMarkerEl.style.transform = `translate(calc(-50% + ${clampedOffsetPx.toFixed(1)}px), calc(-50% + ${elevOffsetPx.toFixed(1)}px)) scale(${scale.toFixed(2)})`;
  }
 
+ // パネル表示・非表示切り替え関数
  function setPanelVisibility(visible) {
  if (visible) {
  controlPanel.style.display = "block";
@@ -922,6 +923,7 @@
  setPanelVisibility(true);
  });
 
+ // 全角数字・全角マイナス・空白を半角数値に変換するヘルパー
  function parseCleanNumber(val) {
  if (val === null || val === undefined) return NaN;
  const normalized = String(val)
@@ -933,6 +935,7 @@
  return parseFloat(normalized);
  }
 
+ // 前後の座標ボタン表示の更新
  function getPrimaryParcelName(pt) {
  return (pt && Array.isArray(pt.parcelNames) && pt.parcelNames.length) ? pt.parcelNames[0] : "";
  }
@@ -966,6 +969,7 @@
  } else { nextPointBtn.textContent = ""; nextPointBtn.disabled = true; }
  }
 
+ // 目標ポイントの色スタイルをARマーカー・バナー・HUDに適用
  function applyPointColorStyle(pt) {
  const hexColor = (pt && /^#[0-9a-fA-F]{6}$/.test(pt.color)) ? pt.color : null;
  const pinBadge = spatialMarkerEl.querySelector(".spatial-pin-badge");
@@ -1023,6 +1027,7 @@
  targetHudLabel.style.color = readableText;
  }
 
+ // 指定インデックスの測点を選択状態にする共通処理
  function selectSimaPointByIndex(idx) {
  if (idx < 0 || idx >= simaPoints.length) {
  selectedPointIndex = -1;
@@ -1571,6 +1576,7 @@
  return results;
  }
 
+ // 1. SIMA / KML / KMZ ファイル読込処理
  fileInput.addEventListener("change", (event) => {
  const file = event.target.files[0];
  if (!file) return;
@@ -1592,7 +1598,7 @@
  } else {
  let text = "";
  try {
- text = new TextDecoder("shift-jis").decode(buffer);
+ text = new TextDecoder("shift-jis", { fatal: true }).decode(buffer);
  } catch (err) {
  text = new TextDecoder("utf-8").decode(buffer);
  }
@@ -1615,23 +1621,26 @@
  }
  };
  reader.readAsArrayBuffer(file);
+ fileInput.value = "";
  });
 
  function parseSimaFull(text) {
- const lines = text.split(/
-||
-/);
+ const cleanedText = String(text || "").replace(/^\uFEFF/, "");
+ const lines = cleanedText.split(/\r\n|\r|\n/);
  const points = [], pointIndexById = new Map(), parcels = [];
  let currentParcel = null;
+ const cleanCol = (v) => String(v || "").trim().replace(/^["']|["']$/g, "").trim();
  for (const line of lines) {
  const trimmed = line.trim();
  if (!trimmed) continue;
- const cols = trimmed.split(","), rec = cols[0].trim();
+ const cols = trimmed.split(",").map(cleanCol);
+ const rec = cols[0].toUpperCase();
  if (rec === "A01" && cols.length >= 5) {
- const id = cols[1].trim(), name = cols[2].trim();
- const x = parseFloat(cols[3].trim()), y = parseFloat(cols[4].trim());
- const zStr = cols[5] ? cols[5].trim() : "";
- const z = (zStr !== "" && !isNaN(parseFloat(zStr))) ? parseFloat(zStr) : null;
+ const id = cols[1], name = cols[2];
+ const x = parseCleanNumber(cols[3]), y = parseCleanNumber(cols[4]);
+ const zStr = cols[5] || "";
+ const zParsed = zStr !== "" ? parseCleanNumber(zStr) : null;
+ const z = (zParsed !== null && !isNaN(zParsed)) ? zParsed : null;
  if (!isNaN(x) && !isNaN(y)) {
  const pt = { id, name, x, y, z, parcelIds: [], parcelNames: [], sourceType: "sima" };
  const idx = points.length;
@@ -1639,9 +1648,9 @@
  if (!pointIndexById.has(id)) pointIndexById.set(id, idx);
  }
  } else if (rec === "D00") {
- currentParcel = { id: (cols[1] || "").trim(), name: (cols[2] || cols[1] || "").trim() || `画地${parcels.length + 1}`, pointIds: [], pointIndices: [] };
+ currentParcel = { id: cols[1] || "", name: (cols[2] || cols[1] || "") || `画地${parcels.length + 1}`, pointIds: [], pointIndices: [] };
  } else if (rec === "B01" && currentParcel && cols.length >= 2) {
- const pid = cols[1].trim();
+ const pid = cols[1];
  if (pid) currentParcel.pointIds.push(pid);
  } else if (rec === "D99" && currentParcel) {
  const seen = new Set();
@@ -1825,6 +1834,7 @@
  if (bestIdx >= 0) selectSimaPointByIndex(bestIdx);
  });
 
+ // ドロップダウン生成
  function populatePointList(points) {
  pointSelect.innerHTML = "";
  pointCountEl.textContent = `${points.length}点`;
@@ -1839,6 +1849,7 @@
  }
 
  pointSelect.disabled = false;
+ pointSelect.removeAttribute("disabled");
  const defaultOpt = document.createElement("option");
  defaultOpt.value = "";
  defaultOpt.textContent = "-- 測点を選択してください --";
@@ -1857,6 +1868,7 @@
  });
  }
 
+ // 2. ドロップダウンから測点選択時
  pointSelect.addEventListener("change", (e) => {
  const val = e.target.value;
  if (val === "") {
