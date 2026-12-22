@@ -665,7 +665,7 @@
  <label style="visibility: hidden;">オプション</label>
  <label class="z-option-box" for="tokyo-datum-checkbox">
  <input type="checkbox" id="tokyo-datum-checkbox">
- <span class="z-option-label">日本測地系変換</span>
+ <span class="z-option-label"><del style="text-decoration: line-through;">日本測地系変換</del><br><span style="font-size: 11px; color: #94a3b8; font-weight: normal;">（動作検証中）</span></span>
  </label>
  </div>
  </div>
@@ -772,7 +772,7 @@
  const minimapWidget = document.getElementById("parcel-minimap-widget");
  const minimapTitleEl = document.getElementById("minimap-title");
  const minimapScopeBtn = document.getElementById("minimap-scope-btn");
-  const minimapCollapseBtn = document.getElementById("minimap-collapse-btn");
+ const minimapCollapseBtn = document.getElementById("minimap-collapse-btn");
  const minimapCanvas = document.getElementById("parcel-minimap-canvas");
  const minimapStatusText = document.getElementById("minimap-status-text");
 
@@ -891,11 +891,8 @@
  spatialMarkerTextEl.textContent = `${pointLabel} (${distance.toFixed(1)}m${elevPart})`;
  spatialMarkerEl.style.display = "flex";
 
- // 画面横幅内の水平オフセット（-180°〜+180°を画面左右へマッピング）
  const clampedOffsetPx = Math.max(-130, Math.min(130, (signedAngleDeg / 90) * 115));
- // 距離に応じてスケール（近いほど大きく、遠いほど少し小さく）
  const scale = Math.max(0.72, Math.min(1.22, 1.18 - Math.min(distance, 100) * 0.004));
- // 高低差による縦方向シフト（上にあるほど少し上へ）
  const elevOffsetPx = (dz !== null && !isNaN(dz)) ? Math.max(-28, Math.min(28, -dz * 2.5)) : 0;
  const opacity = Math.abs(signedAngleDeg) > 135 ? 0.55 : 0.96;
 
@@ -903,7 +900,6 @@
  spatialMarkerEl.style.transform = `translate(calc(-50% + ${clampedOffsetPx.toFixed(1)}px), calc(-50% + ${elevOffsetPx.toFixed(1)}px)) scale(${scale.toFixed(2)})`;
  }
 
- // パネル表示・非表示切り替え関数
  function setPanelVisibility(visible) {
  if (visible) {
  controlPanel.style.display = "block";
@@ -926,7 +922,6 @@
  setPanelVisibility(true);
  });
 
- // 全角数字・全角マイナス・空白を半角数値に変換するヘルパー
  function parseCleanNumber(val) {
  if (val === null || val === undefined) return NaN;
  const normalized = String(val)
@@ -938,7 +933,6 @@
  return parseFloat(normalized);
  }
 
- // 前後の座標ボタン表示の更新
  function getPrimaryParcelName(pt) {
  return (pt && Array.isArray(pt.parcelNames) && pt.parcelNames.length) ? pt.parcelNames[0] : "";
  }
@@ -972,7 +966,6 @@
  } else { nextPointBtn.textContent = ""; nextPointBtn.disabled = true; }
  }
 
- // 目標ポイントの色スタイルをARマーカー・バナー・HUDに適用
  function applyPointColorStyle(pt) {
  const hexColor = (pt && /^#[0-9a-fA-F]{6}$/.test(pt.color)) ? pt.color : null;
  const pinBadge = spatialMarkerEl.querySelector(".spatial-pin-badge");
@@ -1030,7 +1023,6 @@
  targetHudLabel.style.color = readableText;
  }
 
- // 指定インデックスの測点を選択状態にする共通処理
  function selectSimaPointByIndex(idx) {
  if (idx < 0 || idx >= simaPoints.length) {
  selectedPointIndex = -1;
@@ -1046,7 +1038,6 @@
  pointSelect.value = String(idx);
  const pt = simaPoints[idx];
 
- // KML/KMZ（世界測地系 lat/lon 由来）の場合は日本測地系補正チェックを外す
  if (pt.sourceType === "kml" && tokyoDatumCheckbox) {
  tokyoDatumCheckbox.checked = false;
  }
@@ -1094,7 +1085,6 @@
  }
  });
 
- // カラーコード（#RRGGBB）から最も近い視認用カラー絵文字を返す
  function getColorSwatchEmoji(hexColor) {
  if (!/^#[0-9a-fA-F]{6}$/.test(hexColor || "")) return "📍";
  const r = parseInt(hexColor.slice(1, 3), 16);
@@ -1127,12 +1117,10 @@
  return best.emoji;
  }
 
- // KMLの8桁色文字列（AABBGGRR）または #RRGGBB / 色名 を #RRGGBB に正規化
  function normalizeKmlColor(rawColor) {
  if (!rawColor) return null;
  const s = String(rawColor).trim().toLowerCase().replace(/^#/, "");
  if (/^[0-9a-f]{8}$/.test(s)) {
- // KML標準は AABBGGRR
  const rr = s.slice(6, 8);
  const gg = s.slice(4, 6);
  const bb = s.slice(2, 4);
@@ -1156,15 +1144,12 @@
  return namedColors[s] || null;
  }
 
- // 文字列やスタイルID・アイコンURLから16進カラーコード（#RRGGBB）を抽出する
  function extractHexColorFromText(rawText) {
  if (!rawText) return null;
  const str = String(rawText);
- // 1) #RRGGBB またはスタイルID内の -RRGGBB 形式（例: #icon-1899-E65100-normal, icon-1899-0288D1）
  const hexMatches = str.matchAll(/(?:^|[^0-9a-fA-F])#?([0-9a-fA-F]{6})(?=$|[^0-9a-fA-F])/g);
  for (const m of hexMatches) {
  const cand = `#${m[1].toUpperCase()}`;
- // 典型的なKMLデフォルトアイコン色や透過黒・白のみの誤検出を除外しつつ、明示された6桁カラーを優先
  if (cand !== "FFFFFF" && cand !== "000000") {
  return `#${m[1].toLowerCase()}`;
  }
@@ -1172,19 +1157,16 @@
  return null;
  }
 
- // マイマップのアイコンURL/href/styleUrlから色または種別色を推定
  function inferColorFromIconHref(hrefOrStyle) {
  if (!hrefOrStyle) return null;
  const str = String(hrefOrStyle);
  const lower = str.toLowerCase();
 
- // マイマップURLクエリ内の color=xxxxxx などを検出
  const colorParam = lower.match(/(?:color|iconcolor)=([0-9a-f]{6}|[0-9a-f]{8})/);
  if (colorParam) {
  return normalizeKmlColor(colorParam[1]);
  }
 
- // スタイルIDやhrefに含まれる6桁HEX（例: 0288D1, 7CB342, E65100）を直接抽出
  const directHex = extractHexColorFromText(str);
  if (directHex) {
  return directHex;
@@ -1208,8 +1190,6 @@
  return null;
  }
 
- // 外部依存なしで .kmz (ZIP) 内から .kml テキストを取り出す軽量解凍処理
- // ZIPの Central Directory / Local File Header の両方に対応し、データディスクリプタ（フラグbit3）や末尾パディングも安全に処理する
  function extractKmlFromKmzBuffer(arrayBuffer) {
  const bytes = new Uint8Array(arrayBuffer);
  const view = new DataView(arrayBuffer);
@@ -1234,7 +1214,6 @@
  const dataStart = nameEnd + extraLen;
  if (dataStart > bytes.length) return null;
 
- // データディスクリプタ使用時（bit 3）や compressedSize=0 の場合は deflate ストリーム終端を直接探索
  if (compressionMethod === 8 && (compressedSize === 0 || (flags & 0x0008))) {
  const rawStream = bytes.subarray(dataStart);
  const inflated = inflateRawDeflateStream(rawStream, decoder);
@@ -1263,7 +1242,6 @@
  };
  }
 
- // まず Central Directory（EOCD: 0x06054b50）から正確なエントリ一覧を探索
  let eocdPos = -1;
  const minEocdPos = Math.max(0, bytes.length - 65557);
  for (let i = bytes.length - 22; i >= minEocdPos; i--) {
@@ -1307,7 +1285,6 @@
  }
  }
 
- // フォールバック：先頭から Local File Header を順次走査
  let offset = 0;
  let fallbackKml = null;
  while (offset < bytes.length) {
@@ -1331,7 +1308,6 @@
  throw new Error("KMZ内に有効なKMLファイルが見つかりませんでした。");
  }
 
- // RFC1951 Raw DEFLATE 解凍器（消費バイト数も返却し、末尾パディングやデータディスクリプタに対応）
  function inflateRawDeflateStream(data, decoder) {
  let bitPos = 0;
  const totalBits = data.length * 8;
@@ -1485,7 +1461,6 @@
  };
  }
 
- // KMLテキストを解析し、平面直角座標(X, Y, Z)と色を抽出したポイント配列を返す
  function parseKmlText(kmlText, sysNum) {
  const parser = new DOMParser();
  const xmlDoc = parser.parseFromString(kmlText, "application/xml");
@@ -1496,7 +1471,6 @@
  const styleMapColors = new Map();
  const styleColors = new Map();
 
- // <Style id="..."> から色情報を収集
  const styles = Array.from(xmlDoc.getElementsByTagName("Style"));
  for (const st of styles) {
  const id = st.getAttribute("id");
@@ -1513,7 +1487,6 @@
  }
  }
 
- // <StyleMap id="..."> から normal 側のスタイルIDを紐付け
  const styleMaps = Array.from(xmlDoc.getElementsByTagName("StyleMap"));
  for (const sm of styleMaps) {
  const id = sm.getAttribute("id");
@@ -1552,7 +1525,6 @@
  const nameEl = pm.getElementsByTagName("name")[0];
  const pmName = (nameEl && nameEl.textContent.trim()) ? nameEl.textContent.trim() : `地点${ptIndex}`;
 
- // プレースマーク直下Style -> styleUrl対応表 -> styleUrl文字列内の色コード -> デフォルト水色の順で色を決定
  let resolvedColor = null;
  const inlineStyle = pm.getElementsByTagName("Style")[0];
  if (inlineStyle) {
@@ -1573,7 +1545,6 @@
  }
  }
 
- // ExtendedData 内にＸ座標値・Ｙ座標値があるか確認（なければ緯度経度から平面直角座標へ変換）
  let planeXY = latLonToPlaneXY(lat, lon, sysNum);
  const fullText = pm.textContent || "";
  const extXMatch = fullText.match(/[ＸX]座標値[：:]\s*([-+0-9.]+)/);
@@ -1600,7 +1571,6 @@
  return results;
  }
 
- // 1. SIMA / KML / KMZ ファイル読込処理
  fileInput.addEventListener("change", (event) => {
  const file = event.target.files[0];
  if (!file) return;
@@ -1648,7 +1618,9 @@
  });
 
  function parseSimaFull(text) {
- const lines = text.split(/\r\n|\r|\n/);
+ const lines = text.split(/
+||
+/);
  const points = [], pointIndexById = new Map(), parcels = [];
  let currentParcel = null;
  for (const line of lines) {
@@ -1853,7 +1825,6 @@
  if (bestIdx >= 0) selectSimaPointByIndex(bestIdx);
  });
 
- // ドロップダウン生成
  function populatePointList(points) {
  pointSelect.innerHTML = "";
  pointCountEl.textContent = `${points.length}点`;
@@ -1886,7 +1857,6 @@
  });
  }
 
- // 2. ドロップダウンから測点選択時
  pointSelect.addEventListener("change", (e) => {
  const val = e.target.value;
  if (val === "") {
@@ -1896,8 +1866,6 @@
  selectSimaPointByIndex(parseInt(val, 10));
  });
 
- // 手動で任意の座標が入力・変更された場合
- // リスト選択中の場合は selectedPointIndex と「前の座標・次の座標」を維持する
  [inputX, inputY, inputZ].forEach(el => {
  el.addEventListener("input", () => {
  const tx = parseCleanNumber(inputX.value);
@@ -1941,7 +1909,6 @@
  if (isNavigating) updateNavigationMetrics();
  });
 
- // 緯度経度 -> 平面直角座標 (X:北正, Y:東正) 簡易高精度変換 (GRS80)
  function latLonToPlaneXY(latDeg, lonDeg, sysNum) {
  const origin = JGD_ORIGINS[sysNum] || JGD_ORIGINS[15];
  const lat0 = origin[0] * Math.PI / 180;
@@ -1998,7 +1965,6 @@
  return { x, y };
  }
 
- // 平面直角座標 (X:北正, Y:東正) -> 緯度経度 逆変換（指定楕円体：a, f 対応）
  function planeXYToLatLon(x, y, sysNum, a = 6378137.0, f = 1 / 298.257222101) {
  const origin = JGD_ORIGINS[sysNum] || JGD_ORIGINS[15];
  const lat0 = origin[0] * Math.PI / 180;
@@ -2024,7 +1990,6 @@
  const s0 = calcS(lat0);
  const sTarget = s0 + x / m0;
 
- // 子午線弧長から緯度 phi_f をニュートン法で求める
  let phiF = lat0 + (x / m0) / (a * (1 - e2));
  for (let i = 0; i < 8; i++) {
  const sCur = calcS(phiF);
@@ -2055,7 +2020,6 @@
  };
  }
 
- // 日本測地系 (Tokyo Datum / Bessel 1841) 緯度経度 -> 世界測地系 (JGD / GRS80) 緯度経度変換
  function tokyoToJgdLatLon(latDeg, lonDeg) {
  const dLatSec = 0.00010695 * latDeg * latDeg - 0.0046015 * latDeg + 10.69557;
  const dLonSec = 0.000046643 * latDeg * latDeg - 0.0032851 * latDeg + 10.66861;
@@ -2065,8 +2029,6 @@
  };
  }
 
- // 入力座標（X, Y）を世界測地系（JGD / GRS80）平面直角座標へ変換する
- // チェックON時は入力座標を日本測地系（Bessel 1841）として逆投影し、世界測地系へ変換したうえでJGD平面直角座標へ投影する
  function convertInputToJgdPlaneXY(rawX, rawY, sysNum, isTokyoInput) {
  if (isNaN(rawX) || isNaN(rawY)) return null;
  if (!isTokyoInput) {
@@ -2080,7 +2042,6 @@
  return { x: jgdXY.x, y: jgdXY.y, isConverted: true };
  }
 
- // 世界測地系変換後の座標案内表示を更新
  function updateJgdConversionGuide() {
  const rawX = parseCleanNumber(inputX.value);
  const rawY = parseCleanNumber(inputY.value);
@@ -2104,7 +2065,6 @@
  return converted;
  }
 
- // 距離・方位角・高低差の計算と画面更新
  function updateNavigationMetrics() {
  const rawX = parseCleanNumber(inputX.value);
  const rawY = parseCleanNumber(inputY.value);
@@ -2125,10 +2085,8 @@
  return;
  }
 
- // 現在地（GPS）は世界測地系（JGD）のまま平面直角座標へ投影し、変換後の目標座標と比較する
  const currentXY = latLonToPlaneXY(currentLat, currentLon, sysNum);
 
- // Xは北正、Yは東正
  const dx = convertedTarget.x - currentXY.x;
  const dy = convertedTarget.y - currentXY.y;
 
@@ -2162,10 +2120,8 @@
 
  updateSpatialTargetMarker(distance, signedAngle, dz);
  drawParcelMinimap();
-
  }
 
- // 方位センサー取得・解除 (iOS許可対応)
  async function initOrientationSensor() {
  window.removeEventListener("deviceorientation", handleOrientation, true);
  if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
@@ -2197,7 +2153,6 @@
  }
  }
 
- // カメラ起動（AR背景用）
  async function startCamera() {
  try {
  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
@@ -2220,7 +2175,6 @@
  cameraBg.style.display = "none";
  }
 
- // スリープ防止 (Wake Lock)
  async function requestWakeLock() {
  try {
  if ("wakeLock" in navigator) {
@@ -2231,7 +2185,6 @@
  }
  }
 
- // ナビ開始共通関数
  async function beginNavigation() {
  if (isNavigating) return;
  const tx = parseCleanNumber(inputX.value);
@@ -2254,7 +2207,6 @@
 
  setPanelVisibility(false);
 
- // ナビ開始時はAR表示（カメラ＋AR）をデフォルトON（これまで通り）
  isArEnabled = true;
  syncPowerSaveButtons();
 
@@ -2284,11 +2236,9 @@
  timeout: 10000
  }
  );
- } else {
  }
  }
 
- // ナビ停止共通関数
  function stopNavigation() {
  isNavigating = false;
  startNavBtn.textContent = "ナビゲーション開始";
@@ -2311,7 +2261,6 @@
  distDisplay.textContent = "測点まで--.--m";
  }
 
- // ナビ中の「AR表示: ON/OFF」切替（OFFでARマーカー・方位センサー・カメラをすべて停止、ONで再開）
  toggleArBtn.addEventListener("click", async () => {
  if (!isNavigating) return;
  isArEnabled = !isArEnabled;
@@ -2327,7 +2276,6 @@
  }
  });
 
- // フローティング側の「ナビ停止 / ナビ開始」ボタン
  floatingNavToggleBtn.addEventListener("click", async () => {
  if (isNavigating) {
  stopNavigation();
@@ -2336,7 +2284,6 @@
  }
  });
 
- // パネル側の「ナビゲーション開始 / 停止」ボタン
  startNavBtn.addEventListener("click", async () => {
  if (!isNavigating) {
  await beginNavigation();
